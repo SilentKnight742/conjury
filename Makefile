@@ -20,7 +20,7 @@ dev: install frontend/node_modules ## run backend (:8000) and frontend (:5173) t
 	wait
 
 dev-backend:
-	cd backend && uv run uvicorn doctus.main:app --reload --port 8000
+	cd backend && uv run uvicorn conjury.main:app --reload --port 8000
 
 dev-frontend: frontend/node_modules
 	cd frontend && npm run dev
