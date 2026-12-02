@@ -10,15 +10,24 @@ Every write route is a thin wrapper that builds operations and calls
 batch that breaks a rule is a 422 with `code` and the refused event's id.
 """
 
+import json
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .agent import AgentOffline, DeskError, Unauthorised
+from .attention import node_attention
+from .blocks import register_blocks
 from .config import Settings, load_settings
 from .kernel import BadInput, NotFound, Refused, Store
 from .kernel import ops as O
+from .kernel.query import run_query
+from .mcp_server import build_server, services
 
 Id = Annotated[int, Path(ge=1, le=O.MAX_ID)]
 OptId = Annotated[int | None, Query(ge=1, le=O.MAX_ID)]
@@ -76,6 +85,80 @@ class NewLink(_Body):
     source: O.Source | None = None
 
 
+class Answer(_Body):
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class Approval(_Body):
+    removed: list[O.Id] = Field(default_factory=list, max_length=20)
+    notes: dict[O.Id, Annotated[str, StringConstraints(max_length=1000)]] = Field(
+        default_factory=dict, max_length=20
+    )
+
+
+class Decline(_Body):
+    note: Annotated[str, StringConstraints(max_length=1000)] | None = None
+
+
+class Message(_Body):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+class NewConnection(_Body):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] = (
+        "Claude Code"
+    )
+
+
+class OriginGate:
+    """Browsers send Origin; refuse any not on the list (DNS rebinding and
+    cross-site requests). Local clients without an Origin (Claude Code, curl)
+    pass."""
+
+    def __init__(self, app: ASGIApp, allowed: tuple[str, ...]):
+        self.app = app
+        self.allowed = set(allowed)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] == "http":
+            origin = dict(scope.get("headers") or []).get(b"origin")
+            if origin is not None and origin.decode("latin-1") not in self.allowed:
+                await _send(send, 403, {"detail": "Origin not allowed."})
+                return
+        await self.app(scope, receive, send)
+
+
+class BearerGate:
+    """/mcp needs a connection token; anything else is a 401 before MCP runs."""
+
+    def __init__(self, app: ASGIApp, connections):
+        self.app = app
+        self.connections = connections
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp":
+            auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
+            token = auth[7:].strip() if auth.lower().startswith("bearer ") else None
+            try:
+                self.connections.authenticate(token)
+            except Unauthorised:
+                await _send(send, 401, {"detail": "A valid connection token is required."})
+                return
+        await self.app(scope, receive, send)
+
+
+async def _send(send: Send, status: int, body: dict):
+    payload = json.dumps(body).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [(b"content-type", b"application/json")],
+        }
+    )
+    await send({"type": "http.response.body", "body": payload})
+
+
 class NewPlacement(_Body):
     target: IntEndpoint
     x: O.Coord
@@ -88,9 +171,27 @@ class NewPlacement(_Body):
 
 def create_app(store: Store | None = None, settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
-    store = store or Store(settings.db_path)
-    app = FastAPI(title="Conjury", version="0.3.0")
+    if store is None:
+        store = Store(settings.db_path)
+        register_blocks(store)
+    connections, desk = services(store, settings)
+    mcp = build_server(store, settings, connections, desk)
+    mcp_http = mcp.streamable_http_app(
+        streamable_http_path="/mcp",
+        # The Origin and token gates below do this job for the whole app.
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        async with mcp.session_manager.run():
+            yield
+
+    app = FastAPI(title="Conjury", version="0.4.0", lifespan=lifespan)
     app.state.store = store
+    app.state.connections = connections
+    app.state.desk = desk
+    app.add_middleware(OriginGate, allowed=settings.allowed_origins)
 
     @app.exception_handler(NotFound)
     async def _not_found(_: Request, exc: NotFound):
@@ -99,6 +200,20 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     @app.exception_handler(BadInput)
     async def _bad_input(_: Request, exc: BadInput):
         return JSONResponse({"detail": str(exc)}, status_code=422)
+
+    @app.exception_handler(DeskError)
+    async def _desk_error(_: Request, exc: DeskError):
+        return JSONResponse({"detail": exc.message, "code": exc.code}, status_code=409)
+
+    @app.exception_handler(AgentOffline)
+    async def _offline(_: Request, exc: AgentOffline):
+        return JSONResponse(
+            {
+                "detail": "No agent connected. Connect Claude Code to chat.",
+                "code": "agent.offline",
+            },
+            status_code=409,
+        )
 
     @app.exception_handler(Refused)
     async def _refused(_: Request, exc: Refused):
@@ -324,4 +439,88 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     def link_kinds():
         return store.link_kinds()
 
+    # ---------- agents (connections) ----------
+
+    @app.post("/api/spaces/{space_id}/agents", status_code=201)
+    def connect_agent(space_id: Id, who: Actor, body: NewConnection | None = None):
+        conn, token = connections.create(who, space_id, (body or NewConnection()).label)
+        url = f"{settings.public_url}/mcp"
+        command = (
+            f"claude mcp add --transport http conjury {url} "
+            f'--header "Authorization: Bearer {token}"'
+        )
+        # The token is shown once; only its hash is kept.
+        return {"connection": conn, "token": token, "url": url, "command": command}
+
+    @app.get("/api/spaces/{space_id}/agents")
+    def list_agents(space_id: Id, who: Actor):
+        return connections.list(who, space_id)
+
+    @app.delete("/api/agents/{connection_id}")
+    def remove_agent(connection_id: Id, who: Actor):
+        return connections.remove(who, connection_id)
+
+    @app.get("/api/spaces/{space_id}/agent")
+    def agent_presence(space_id: Id, who: Actor):
+        store.space(who, space_id)
+        return connections.presence(space_id)
+
+    # ---------- the conversation ----------
+
+    @app.get("/api/spaces/{space_id}/questions")
+    def questions(space_id: Id, who: Actor):
+        return desk.questions(who, space_id)
+
+    @app.post("/api/questions/{question_id}/answer")
+    def answer(question_id: Id, body: Answer, who: Actor):
+        return {"event": desk.answer(who, question_id, body.answer)}
+
+    @app.get("/api/spaces/{space_id}/outlines")
+    def outlines(space_id: Id, who: Actor):
+        return desk.outlines(who, space_id)
+
+    @app.post("/api/outlines/{outline_id}/approve")
+    def approve(outline_id: Id, body: Approval, who: Actor):
+        return {"event": desk.approve(who, outline_id, body.removed, body.notes)}
+
+    @app.post("/api/outlines/{outline_id}/decline")
+    def decline(outline_id: Id, body: Decline, who: Actor):
+        return {"event": desk.decline(who, outline_id, body.note)}
+
+    @app.get("/api/nodes/{node_id}/messages")
+    def messages(node_id: Id, who: Actor):
+        return desk.messages(who, node_id)
+
+    @app.post("/api/nodes/{node_id}/messages", status_code=201)
+    def send_message(node_id: Id, body: Message, who: Actor):
+        return desk.send_message(who, node_id, body.text)
+
+    @app.get("/api/spaces/{space_id}/gaps")
+    def gaps(space_id: Id, who: Actor):
+        return desk.gaps(who, space_id)
+
+    @app.get("/api/spaces/{space_id}/delete-requests")
+    def delete_requests(space_id: Id, who: Actor):
+        return desk.delete_requests(who, space_id)
+
+    @app.post("/api/delete-requests/{request_id}/confirm")
+    def confirm_delete(request_id: Id, who: Actor):
+        return {"event": desk.confirm_delete(who, request_id)}
+
+    @app.post("/api/delete-requests/{request_id}/decline")
+    def decline_delete(request_id: Id, who: Actor):
+        return {"event": desk.decline_delete(who, request_id)}
+
+    # ---------- queries and attention ----------
+
+    @app.post("/api/spaces/{space_id}/query")
+    def query(space_id: Id, body: O.QuerySpec, who: Actor):
+        return run_query(store, who, space_id, body)
+
+    @app.get("/api/nodes/{node_id}/attention")
+    def attention(node_id: Id, who: Actor):
+        return node_attention(store, who, node_id)
+
+    # MCP (streamable HTTP) at /mcp, behind the connection token.
+    app.mount("/", BearerGate(mcp_http, connections))
     return app

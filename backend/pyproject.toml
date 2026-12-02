@@ -1,7 +1,7 @@
 [project]
 name = "conjury"
-version = "0.3.0"
-description = "Conjury: a space of nodes an agent builds around your brief. G1: the kernel."
+version = "0.4.0"
+description = "Conjury: a space of nodes an agent builds around your brief. G1 kernel, G2 MCP server."
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.7",
     "google-genai>=1.0",
     "python-dotenv>=1.0",
+    "mcp==2.3.0",
 ]
 
 [dependency-groups]
@@ -48,4 +49,4 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "UP", "B", "SIM", "S", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "S311"]

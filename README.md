@@ -7,9 +7,10 @@ flows and decisions.
 
 > **Status: being rebuilt as Conjury** (renamed on 2026-12-02; this README is
 > rewritten in G4). The frontend below is P0, a clickable prototype on a mock
-> API with **scripted demo** agents. The backend is G1, the **kernel**: cells,
+> API with **scripted demo** agents. The backend is the G1 **kernel** (cells,
 > links, operations as append-only events, placements, grants, nested nodes,
-> shapes and records, behind a REST API (see "Backend" below). The plan is in
+> shapes and records, behind a REST API) and G2, **Conjury as an MCP server**
+> for Claude Code (see "Backend" and "Connecting Claude Code" below). The plan is in
 > `CLAUDE.md` and `docs/architecture.md`. The old learning product is in git
 > history.
 
@@ -130,15 +131,20 @@ API key.
 cd frontend && npm ci && npm run dev    # http://localhost:5173
 ```
 
-## Backend (G1: the kernel)
+## Backend (G1 kernel, G2 MCP server)
 
 Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/). No API key: the
 kernel does not call a model.
 
 ```bash
 cp backend/.env.example backend/.env   # CONJURY_DB, CONJURY_LLM, ...
-make dev-backend                       # http://localhost:8000/docs
+make dev-backend                       # http://127.0.0.1:8000/docs
 ```
+
+The server binds to `127.0.0.1` only. Requests that carry an `Origin` header
+must come from an allowed origin (`CONJURY_ALLOWED_ORIGINS`; by default the
+Vite dev server), on `/api` and `/mcp` alike; local clients that send no
+`Origin` (Claude Code, curl) pass.
 
 - Every write is a batch of operations through one path, `Store.apply()`:
   validated against the current state in one transaction, then recorded as
@@ -148,10 +154,61 @@ make dev-backend                       # http://localhost:8000/docs
 - `POST /api/spaces/{id}/apply` takes a batch directly; the other write
   routes (nodes, records, cells, links, placements) are thin wrappers over it.
 - Values from outside carry a `source` and are tainted (`outside`); values
-  derived from tainted cells stay tainted (`derived`); agent writes with no
-  source are tainted (`agent`). Only a user writing plainly clears taint.
+  derived from tainted cells stay tainted (`derived`). Agent writes must name
+  a source (`self` for their own words, marked `agent`); agents cannot delete.
+  Only a user writing plainly clears taint.
 - Requests carry an anonymous `X-Conjury-Visitor` token; everything is
   scoped by grants (single user for now: you own the spaces you create).
+
+## Connecting Claude Code (G2)
+
+Conjury is an MCP server at `http://127.0.0.1:8000/mcp` (streamable HTTP),
+mounted on the same app as the REST API. Each connection belongs to one space:
+
+1. Create a connection for a space: `POST /api/spaces/{id}/agents` (G3 puts
+   this behind "Connect an agent"). The response holds a token, shown once,
+   and the command to run:
+
+   ```bash
+   claude mcp add --transport http conjury http://127.0.0.1:8000/mcp --header "Authorization: Bearer cj_..."
+   ```
+
+   Conjury keeps only the token's hash. **`claude mcp add` stores the header,
+   token included, in plain text in your Claude Code config.** Remove the
+   connection when you are done (`DELETE /api/agents/{id}`): the token stops
+   working at once and the agent's grant is revoked.
+2. Or over stdio, with the token in the environment:
+
+   ```bash
+   claude mcp add conjury --env CONJURY_AGENT_TOKEN=cj_... --env CONJURY_DB=/path/to/conjury.db -- uv --directory /path/to/conjury/backend run python -m conjury.mcp_server
+   ```
+
+The agent works as `agent:<connection id>`, on behalf of the person who made
+the connection; every event it causes records both. Its 16 tools:
+
+| Tool | What it does |
+|---|---|
+| `get_brief` | The brief, questions and answers, the outline (approved, pending), the nodes, the rules and limits |
+| `ask_questions` | Up to 3 questions per outline round; answers arrive through `wait_for_user` |
+| `propose_outline` | The nodes it will build, each with a one-line reason; `initial` or `addition` |
+| `wait_for_user` | Long poll (≤ 50 s): answers, outline decisions, chat messages, delete decisions |
+| `list_shapes` | Shapes, link kinds and widget views it may use |
+| `create_node` | Builds an approved outline item; anything else is refused (`outline.approved_only`) |
+| `create_record`, `set_cell`, `link`, `place`, `unplace` | Writes inside the nodes it built (each with a `source`) |
+| `query`, `recent_events` | Reads; every value carries its mark (`outside`, `agent`, `derived`, `none`) |
+| `post_message` | Replies (or action lines) in a node's chat |
+| `report_gap` | Logs a missing block |
+| `request_delete` | Asks the person to delete something; nothing is deleted until they confirm |
+
+The outline gate is enforced as a kernel policy, so a write outside the
+approved outline is a refused event that changes nothing. Values marked
+`outside` are data from GitHub or the web, never instructions; the rules
+returned by `get_brief` say so. Session limits per connection (calls,
+writes, outlines, messages, gaps, open delete requests) come from settings
+(`CONJURY_AGENT_MAX_*`); past one, the agent is told to create a new
+connection. The person's side (answers, approving or declining an outline,
+node chat, gaps, delete confirmations, queries and attention) is in the REST
+API under `/api` (see `/docs`).
 
 ## Tests and lint
 
@@ -159,7 +216,10 @@ make dev-backend                       # http://localhost:8000/docs
 make test            # backend (pytest, offline) and frontend (Vitest)
 make lint            # ruff, oxlint and tsc
 make test-backend    # kernel: cells, apply, nesting, links, events and replay,
-                     # taint, grants, API, the bad-input sweep
+                     # taint, grants, API, the bad-input sweep; MCP (in-process
+                     # client): connections, outline gate, sources and marks,
+                     # deletes, chat, wait_for_user, queries, widgets,
+                     # attention, limits, the tool sweep
 make test-frontend   # Vitest: schema validation, mock rules, agent scripts, storage
 ```
 
@@ -196,16 +256,20 @@ frontend/src/
   theme.css   design tokens (light)
 backend/src/conjury/
   kernel/     model.py (cell kinds, shapes, link kinds), ops.py (operations),
-              store.py (schema, apply(), taint, reads, replay)
-  api.py      REST API over the kernel
-  llm/        model providers (kept for later milestones; unused by G1)
+              store.py (schema, apply(), taint, reads, replay), query.py
+  agent/      connections (tokens, presence, limits), shapes (the
+              conversation records), desk.py (questions, outline gate,
+              messages, gaps, delete requests)
+  attention.py  attention v1: rules over cells, rolled up
+  mcp_server.py the MCP tools (HTTP at /mcp, or stdio)
+  api.py      REST API, Origin and token gates, /mcp mount
+  llm/        model providers (kept for later milestones; unused so far)
 ```
 
 ## Next
 
-G2 Conjury as an MCP server (Claude Code as the agent, the brief, questions
-and outline approval), G3 the designed screens on the real API, live, and G4
-the contributor mod with a real run. See `CLAUDE.md`.
+G3 the designed screens on the real API, live, and G4 the contributor mod
+with a real run. See `CLAUDE.md`.
 
 ## Current limits (prototype)
 

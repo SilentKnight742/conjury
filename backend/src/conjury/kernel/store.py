@@ -26,10 +26,12 @@ no `derived_from` clears it.
 import hashlib
 import json
 import math
+import re
 import sqlite3
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -138,7 +140,7 @@ CREATE TABLE IF NOT EXISTS placements (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     space_id    INTEGER NOT NULL,
     canvas_id   INTEGER NOT NULL REFERENCES nodes(id),
-    target_type TEXT NOT NULL CHECK (target_type IN ('node', 'record')),
+    target_type TEXT NOT NULL CHECK (target_type IN ('node', 'record', 'widget')),
     target_id   INTEGER NOT NULL,
     x INTEGER NOT NULL, y INTEGER NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL,
     layer       INTEGER NOT NULL DEFAULT 0,
@@ -146,6 +148,20 @@ CREATE TABLE IF NOT EXISTS placements (
     event_id    INTEGER NOT NULL,
     UNIQUE (canvas_id, target_type, target_id)
 );
+
+-- A widget: a view (from the kit) bound to a query or to chosen records,
+-- shown on its node's canvas through a placement.
+CREATE TABLE IF NOT EXISTS widgets (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    space_id      INTEGER NOT NULL,
+    node_id       INTEGER NOT NULL REFERENCES nodes(id),
+    view          TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    binding       TEXT NOT NULL,
+    created_event INTEGER NOT NULL,
+    event_id      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS widgets_node ON widgets (node_id);
 
 -- Append-only. operations: resolved (applied) or as submitted (refused).
 CREATE TABLE IF NOT EXISTS events (
@@ -171,6 +187,9 @@ CREATE TABLE IF NOT EXISTS event_nodes (
 CREATE INDEX IF NOT EXISTS event_nodes_node ON event_nodes (node_id, event_id);
 """
 
+# Bumped when a table changes in a way CREATE IF NOT EXISTS cannot apply.
+SCHEMA_VERSION = 2
+
 ABILITIES = {"view": ("view", "edit", "own"), "edit": ("edit", "own"), "own": ("own",)}
 
 # Keys a resolved operation carries beyond the submitted form.
@@ -193,11 +212,16 @@ class BadInput(ValueError):
     """Input that cannot be recorded as a refused event (no space exists yet)."""
 
 
-class _Refuse(Exception):
+class Refusal(Exception):
+    """Raised inside a run (by a handler or a policy) to refuse the batch."""
+
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
         self.message = message[:REFUSAL_MAX]
+
+
+_Refuse = Refusal
 
 
 # ---------- internal operations (never accepted from a client) ----------
@@ -217,6 +241,15 @@ class Grant(BaseModel):
     node: O.IdOrRef
 
 
+class Revoke(BaseModel):
+    """Drop every grant `actor` holds on `node`."""
+
+    model_config = ConfigDict(extra="forbid")
+    op: Literal["revoke"]
+    actor: str
+    node: O.IdOrRef
+
+
 _OP_MODELS: dict[str, type[BaseModel]] = {
     "create_node": O.CreateNode,
     "rename_node": O.RenameNode,
@@ -229,9 +262,32 @@ _OP_MODELS: dict[str, type[BaseModel]] = {
     "unlink": O.Unlink,
     "place": O.Place,
     "unplace": O.Unplace,
+    "create_widget": O.CreateWidget,
+    "update_widget": O.UpdateWidget,
+    "delete_widget": O.DeleteWidget,
     "create_space": CreateSpace,
     "grant": Grant,
+    "revoke": Revoke,
 }
+
+# What an agent may not do itself, whatever its grants.
+AGENT_DELETES = ("delete_node", "delete_record", "unlink")
+SOURCED = ("create_record", "set_cell", "link")
+# `self`: the agent's own words. Otherwise where an outside value came from.
+SOURCE_PATTERN = re.compile(
+    r"^(self"
+    r"|github:[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}(#[0-9]{1,9}|/[^\s]{1,250})?"
+    r"|url:https?://[^\s]{1,250})$"
+)
+
+
+def is_agent(actor: str | None) -> bool:
+    return bool(actor) and actor.startswith("agent:")
+
+
+# A policy sees each operation after it ran (inside the transaction) and the
+# nodes it needed edit rights on; it raises Refusal to refuse the batch.
+Policy = Callable[[dict, list[int]], None]
 
 
 @dataclass
@@ -247,6 +303,8 @@ class _Run:
     resolved: list[dict] = field(default_factory=list)
     # Replay: the id the original run gave the thing this operation creates.
     forced_id: int | None = None
+    # The nodes the current operation needed edit rights on (for policies).
+    wrote: list[int] = field(default_factory=list)
 
 
 def _finite(value: Any) -> Any:
@@ -271,11 +329,16 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.execute("PRAGMA journal_mode = WAL")
+        self._check_version()
         self._db.executescript(SCHEMA)
         self._lock = threading.RLock()
         self._depth = 0
         self._clock = clock or (lambda: int(time.time() * 1000))
         self._link_kinds: dict[str, LinkKind] = {}
+        # Shapes a query skips unless it names them (the agent conversation).
+        self.hidden_shapes: set[str] = set()
+        # Attention rules declared by mods (see conjury.attention).
+        self.attention_rules: list = []
         for mod, name, slots in CORE_SHAPES:
             self.register_shape(mod, name, slots)
         for kind in CORE_LINK_KINDS:
@@ -283,6 +346,23 @@ class Store:
 
     def close(self):
         self._db.close()
+
+    def _check_version(self):
+        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+        tables = self._db.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'nodes'"
+        ).fetchone()[0]
+        if tables and version != SCHEMA_VERSION:
+            raise RuntimeError(
+                "This database was made by an older Conjury (G1). Rename it "
+                "(for example to conjury.db.g1) and start again; it is not migrated."
+            )
+        self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def ensure_schema(self, sql: str):
+        """Tables owned by layers above the kernel (agent connections)."""
+        with self._lock:
+            self._db.executescript(sql)
 
     @contextmanager
     def atomic(self):
@@ -463,11 +543,13 @@ class Store:
         operations: list[BaseModel],
         cause: int | None = None,
         on_behalf_of: str | None = None,
+        policy: Policy | None = None,
     ) -> dict:
         """Validate and apply a batch in one transaction; return its event.
 
         Raises NotFound when the space is not visible to the actor (no event),
-        and Refused (with a refused event) when any operation breaks a rule.
+        and Refused (with a refused event) when any operation breaks a rule,
+        including a rule of the caller's `policy` (the MCP outline gate).
         """
         root = self._one("SELECT * FROM nodes WHERE id = ? AND parent_id IS NULL", (space_id,))
         # Any grant in the space lets a batch in; each operation is then checked
@@ -477,9 +559,9 @@ class Store:
         )
         if root is None or member is None:
             raise NotFound("space")
-        return self._execute(actor, space_id, operations, cause, on_behalf_of)
+        return self._execute(actor, space_id, operations, cause, on_behalf_of, policy)
 
-    def _execute(self, actor, space_id, operations, cause, on_behalf_of) -> dict:
+    def _execute(self, actor, space_id, operations, cause, on_behalf_of, policy=None) -> dict:
         with self._lock:
             now = self._clock()
             try:
@@ -495,7 +577,11 @@ class Store:
                         self._check_cause(run, cause)
                     for index, op in enumerate(operations):
                         try:
+                            self._check_actor_rules(run, op)
+                            run.wrote = []
                             self._do(run, op)
+                            if policy is not None:
+                                policy(run.resolved[-1], list(run.wrote))
                         except _Refuse as r:
                             r.index = index
                             raise
@@ -546,6 +632,26 @@ class Store:
         if row is None:
             raise _Refuse("space.mismatch", f"event {cause} is not in this space")
         run.tainted = run.tainted or bool(row["tainted"])
+
+    def _check_actor_rules(self, run: _Run, op: BaseModel):
+        """Rules for agents, whatever their grants: no deletes (the user confirms
+        them, see request_delete), and every value says where it came from."""
+        if not is_agent(run.actor):
+            if getattr(op, "source", None) == "self":
+                raise _Refuse("source.self", "source 'self' is for agents' own words")
+            return
+        if op.op in AGENT_DELETES:
+            raise _Refuse("confirm.required", "an agent cannot delete; the user confirms deletes")
+        if op.op in SOURCED:
+            if not op.source:
+                raise _Refuse(
+                    "source.required", "an agent write needs a source ('self' or outside)"
+                )
+            if not SOURCE_PATTERN.match(op.source):
+                raise _Refuse(
+                    "source.format",
+                    "source must be 'self', 'github:owner/repo[#n|/path]' or 'url:https://...'",
+                )
 
     def _do(self, run: _Run, op: BaseModel):
         handler = getattr(self, f"_op_{op.op}")
@@ -600,6 +706,8 @@ class Store:
 
     def _endpoint(self, run: _Run, ep: O.Endpoint) -> tuple[str, int, str, int]:
         """(type, id, slot, home node) for a link end or placement target."""
+        if ep.type == "widget":
+            raise _Refuse("link.endpoint", "a widget cannot be linked")
         if ep.type == "cell":
             if ep.slot is None:
                 raise _Refuse("link.endpoint", "a cell endpoint needs a slot")
@@ -615,6 +723,7 @@ class Store:
         return "record", record["id"], "", record["node_id"]
 
     def _may_write(self, run: _Run, node_id: int):
+        run.wrote.append(node_id)
         for who in filter(None, (run.actor, run.on_behalf_of)):
             if not self.can(who, "edit", node_id):
                 raise _Refuse("grant.denied", f"{who} may not edit node {node_id}")
@@ -626,7 +735,7 @@ class Store:
             cell = self._cell(run, addr)
             derived.append({"record": cell["record_id"], "slot": cell["slot"]})
             derived_tainted = derived_tainted or bool(cell["tainted"])
-        if source:
+        if source and source != "self":
             return True, "outside", derived
         if derived_tainted:
             return True, "derived", derived
@@ -686,6 +795,25 @@ class Store:
                 "actor": op.actor,
                 "ability": op.ability,
                 "node": node["id"],
+            }
+        )
+
+    def _op_revoke(self, run: _Run, op: Revoke):
+        node = self._node(run, op.node)
+        if not self.can(run.actor, "own", node["id"]):
+            raise _Refuse("grant.denied", f"{run.actor} does not own node {node['id']}")
+        rows = self._all(
+            "SELECT id FROM grants WHERE actor = ? AND node_id = ? ORDER BY id",
+            (op.actor, node["id"]),
+        )
+        self._delete_ids("grants", [r["id"] for r in rows])
+        run.touched.add(node["id"])
+        run.resolved.append(
+            {
+                "op": "revoke",
+                "actor": op.actor,
+                "node": node["id"],
+                "removed": {"grants": [r["id"] for r in rows]},
             }
         )
 
@@ -780,18 +908,25 @@ class Store:
         ]
         links = self._links_touching(nodes, records)
         rholes = ",".join("?" * len(records)) or "NULL"
+        widgets = [
+            r["id"]
+            for r in self._all(f"SELECT id FROM widgets WHERE node_id IN ({holes})", tuple(nodes))  # noqa: S608
+        ]
+        wholes = ",".join("?" * len(widgets)) or "NULL"
         placements = [
             r["id"]
             for r in self._all(
                 f"""SELECT id FROM placements
                     WHERE canvas_id IN ({holes})
                        OR (target_type = 'node' AND target_id IN ({holes}))
-                       OR (target_type = 'record' AND target_id IN ({rholes}))""",  # noqa: S608
-                (*nodes, *nodes, *records),
+                       OR (target_type = 'record' AND target_id IN ({rholes}))
+                       OR (target_type = 'widget' AND target_id IN ({wholes}))""",  # noqa: S608
+                (*nodes, *nodes, *records, *widgets),
             )
         ]
         self._delete_ids("links", links)
         self._delete_ids("placements", placements)
+        self._delete_ids("widgets", widgets)
         self._delete_ids("cells", records, "record_id")
         self._delete_ids("records", records)
         self._delete_ids("grants", nodes, "node_id")
@@ -808,6 +943,7 @@ class Store:
                     "records": records,
                     "links": links,
                     "placements": sorted(placements),
+                    "widgets": widgets,
                 },
             }
         )
@@ -1058,13 +1194,21 @@ class Store:
     def _op_place(self, run: _Run, op: O.Place):
         canvas = self._node(run, op.canvas)
         if op.target.type == "cell":
-            raise _Refuse("placement.target", "only nodes and records can be placed")
-        tt, tid, _, _ = self._endpoint(run, op.target)
+            raise _Refuse("placement.target", "only nodes, records and widgets can be placed")
+        if op.target.type == "widget":
+            if op.target.slot is not None:
+                raise _Refuse("link.endpoint", "only a cell endpoint takes a slot")
+            widget = self._widget(run, op.target.id)
+            tt, tid = "widget", widget["id"]
+            if widget["node_id"] != canvas["id"]:
+                raise _Refuse("placement.canvas", f"widget {tid} sits on its node's canvas")
+        else:
+            tt, tid, _, _ = self._endpoint(run, op.target)
         if tt == "node":
             target = self._node(run, tid)
             if target["parent_id"] != canvas["id"]:
                 raise _Refuse("placement.canvas", f"node {tid} sits on its parent's canvas")
-        else:
+        elif tt == "record":
             record = self._record(run, tid)
             if record["node_id"] != canvas["id"]:
                 raise _Refuse("placement.canvas", f"record {tid} sits on its home node's canvas")
@@ -1120,6 +1264,100 @@ class Store:
         run.touched.add(row["canvas_id"])
         run.resolved.append({"op": "unplace", "placement": placement_id})
 
+    def _widget(self, run: _Run, x):
+        widget_id = self._ref(run, x, "widget")
+        row = self._one(
+            "SELECT * FROM widgets WHERE id = ? AND space_id = ?", (widget_id, run.space_id)
+        )
+        if row is None:
+            raise _Refuse("space.mismatch", f"widget {widget_id} is not in this space")
+        return row
+
+    def _binding(self, run: _Run, binding: O.Binding) -> dict:
+        """A binding with refs resolved and every id checked against this space."""
+        if binding.records is not None:
+            return {"records": [self._record(run, r)["id"] for r in binding.records]}
+        q = binding.query
+        out = q.model_dump(mode="json", exclude_none=True, by_alias=True)
+        out["node"] = self._node(run, q.node)["id"]
+        if q.shape and self.shape_by_key(q.shape) is None:
+            raise _Refuse("shape.unknown", f"no shape {q.shape}")
+        if q.link_kind and q.link_kind not in self._link_kinds:
+            raise _Refuse("link.kind_unknown", f"no link kind {q.link_kind}")
+        if q.linked_to is not None:
+            t, i, slot, _ = self._endpoint(run, q.linked_to)
+            out["linked_to"] = _endpoint_dict(t, i, slot)
+        return {"query": out}
+
+    def _op_create_widget(self, run: _Run, op: O.CreateWidget):
+        node = self._node(run, op.node)
+        self._may_write(run, node["id"])
+        binding = self._binding(run, op.binding)
+        widget_id = self._insert(
+            run,
+            "widgets",
+            {
+                "space_id": run.space_id,
+                "node_id": node["id"],
+                "view": op.view,
+                "title": op.title,
+                "binding": _j(binding),
+                "created_event": run.event_id,
+                "event_id": run.event_id,
+            },
+        )
+        self._new_ref(run, op.ref, "widget", widget_id)
+        run.touched.add(node["id"])
+        run.resolved.append(
+            {
+                "op": "create_widget",
+                "id": widget_id,
+                "node": node["id"],
+                "view": op.view,
+                "title": op.title,
+                "binding": binding,
+            }
+        )
+
+    def _op_update_widget(self, run: _Run, op: O.UpdateWidget):
+        widget = self._widget(run, op.widget)
+        self._may_write(run, widget["node_id"])
+        resolved: dict[str, Any] = {"op": "update_widget", "widget": widget["id"]}
+        title = widget["title"] if op.title is None else op.title
+        binding = json.loads(widget["binding"])
+        if op.title is not None:
+            resolved["title"] = op.title
+        if op.binding is not None:
+            binding = self._binding(run, op.binding)
+            resolved["binding"] = binding
+        self._x(
+            "UPDATE widgets SET title = ?, binding = ?, event_id = ? WHERE id = ?",
+            (title, _j(binding), run.event_id, widget["id"]),
+        )
+        run.touched.add(widget["node_id"])
+        run.resolved.append(resolved)
+
+    def _op_delete_widget(self, run: _Run, op: O.DeleteWidget):
+        widget = self._widget(run, op.widget)
+        self._may_write(run, widget["node_id"])
+        placements = [
+            r["id"]
+            for r in self._all(
+                "SELECT id FROM placements WHERE target_type = 'widget' AND target_id = ?",
+                (widget["id"],),
+            )
+        ]
+        self._delete_ids("placements", placements)
+        self._x("DELETE FROM widgets WHERE id = ?", (widget["id"],))
+        run.touched.add(widget["node_id"])
+        run.resolved.append(
+            {
+                "op": "delete_widget",
+                "widget": widget["id"],
+                "removed": {"placements": placements},
+            }
+        )
+
     # ---------- replay ----------
 
     def replay(self, events: list[dict]):
@@ -1167,6 +1405,7 @@ class Store:
             "cells": "record_id, slot",
             "links": "id",
             "placements": "id",
+            "widgets": "id",
             "event_nodes": "event_id, node_id",
         }
         return {
@@ -1239,11 +1478,13 @@ class Store:
         placements = self._all(
             "SELECT * FROM placements WHERE canvas_id = ? ORDER BY layer, id", (node_id,)
         )
+        widgets = self._all("SELECT * FROM widgets WHERE node_id = ? ORDER BY id", (node_id,))
         return {
             "node": _node(row),
             "path": [{"id": p["id"], "title": p["title"]} for p in path],
             "children": [_node(c) for c in children],
             "placements": [_placement(p) for p in placements],
+            "widgets": [_widget(w) for w in widgets],
             "record_count": self._one(
                 "SELECT COUNT(*) AS n FROM records WHERE node_id = ?", (node_id,)
             )["n"],
@@ -1415,6 +1656,17 @@ def _placement(r) -> dict:
         "h": r["h"],
         "layer": r["layer"],
         "section": r["section"],
+        "event_id": r["event_id"],
+    }
+
+
+def _widget(r) -> dict:
+    return {
+        "id": r["id"],
+        "node_id": r["node_id"],
+        "view": r["view"],
+        "title": r["title"],
+        "binding": json.loads(r["binding"]),
         "event_id": r["event_id"],
     }
 

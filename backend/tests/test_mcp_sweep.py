@@ -1,0 +1,103 @@
+"""The bad-input sweep for G2: odd arguments to every MCP tool, and odd
+bodies to every new REST route, never crash: tools return an error result,
+routes a 4xx."""
+
+import random
+
+from conftest import V1, Agent, make_client
+
+ODD = [
+    None,
+    0,
+    -1,
+    2**63,
+    1.5,
+    float("nan"),
+    True,
+    "",
+    "x" * 5000,
+    "$ref",
+    "\x00",
+    [],
+    [1, 2],
+    {},
+    {"a": {"b": {"c": []}}},
+    "<script>",
+    "' OR 1=1 --",
+]
+TOOLS = {
+    "get_brief": [],
+    "ask_questions": ["questions"],
+    "propose_outline": ["kind", "items", "left_out"],
+    "wait_for_user": ["timeout_s"],
+    "list_shapes": [],
+    "create_node": ["outline_item", "title", "x", "y"],
+    "create_record": ["node", "shape", "cells", "source", "derived_from"],
+    "set_cell": ["record", "slot", "value", "source", "derived_from"],
+    "link": ["kind", "from_end", "to_end", "source"],
+    "place": ["canvas", "x", "y", "target", "widget", "w", "h", "section"],
+    "unplace": ["placement"],
+    "query": ["node", "descendants", "shape", "linked_to", "where", "limit", "group_by"],
+    "recent_events": ["node", "before", "limit"],
+    "post_message": ["node", "text", "source", "kind", "reply_to"],
+    "report_gap": ["asked_for", "missing", "node"],
+    "request_delete": ["target_type", "target_id", "reason", "source"],
+}
+
+
+def test_tools_never_crash():
+    agent = Agent()
+    rng = random.Random(7)
+    for name, params in TOOLS.items():
+        for _ in range(6):
+            args = {p: rng.choice(ODD) for p in params if rng.random() < 0.8}
+            if name == "wait_for_user":
+                args = {"timeout_s": rng.choice([0, -5, "x", None, 51])}
+            result = agent.raw(name, **args)
+            text = result.content[0].text if result.content else ""
+            assert "internal error" not in text, (name, args, text)
+    # The server still answers afterwards.
+    assert agent.call("get_brief")["space"]["id"] == agent.space.id
+
+
+def test_new_routes_never_500():
+    client, _ = make_client()
+    sid = client.post("/api/spaces", json={"title": "t", "brief": "b"}, headers=V1).json()["space"][
+        "id"
+    ]
+    routes = [
+        ("post", f"/api/spaces/{sid}/agents"),
+        ("post", "/api/questions/{id}/answer"),
+        ("post", "/api/outlines/{id}/approve"),
+        ("post", "/api/outlines/{id}/decline"),
+        ("post", "/api/nodes/{id}/messages"),
+        ("post", "/api/delete-requests/{id}/confirm"),
+        ("post", "/api/delete-requests/{id}/decline"),
+        ("post", f"/api/spaces/{sid}/query"),
+        ("get", "/api/nodes/{id}/attention"),
+        ("get", "/api/nodes/{id}/messages"),
+        ("get", "/api/spaces/{id}/gaps"),
+        ("get", "/api/spaces/{id}/outlines"),
+        ("get", "/api/spaces/{id}/questions"),
+        ("get", "/api/spaces/{id}/delete-requests"),
+        ("get", "/api/spaces/{id}/agent"),
+        ("delete", "/api/agents/{id}"),
+    ]
+    rng = random.Random(11)
+    for method, path in routes:
+        for ident in (sid, 0, -1, 2**63, "x", 999_999):
+            url = path.replace("{id}", str(ident))
+            for _ in range(3):
+                extra = [{"removed": [1], "notes": {"1": "x"}}, {"text": "hi"}, {"answer": "y"}]
+                body = rng.choice([*ODD[:-3], *extra, {"node": sid}])
+                kw = {"headers": V1}
+                if method == "post":
+                    try:
+                        kw["json"] = body
+                    except ValueError:
+                        continue
+                try:
+                    r = getattr(client, method)(url, **kw)
+                except ValueError:  # NaN cannot be sent as JSON
+                    continue
+                assert r.status_code < 500, (method, url, body, r.text)

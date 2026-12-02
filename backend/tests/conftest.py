@@ -2,10 +2,12 @@
 
 import itertools
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 
 from conjury.api import create_app
+from conjury.blocks import register_blocks
 from conjury.config import Settings
 from conjury.kernel import LinkKind, Store
 from conjury.kernel import ops as O
@@ -60,6 +62,7 @@ def register_test_blocks(store: Store):
 
 def make_store() -> Store:
     store = Store(":memory:", clock=ticking_clock())
+    register_blocks(store)
     register_test_blocks(store)
     return store
 
@@ -118,3 +121,79 @@ def client():
 def op(**kw):
     """A parsed operation from keyword arguments (as a client would send it)."""
     return O.Batch(operations=[kw]).operations[0]
+
+
+# ---------- MCP: an agent connected to a space, through an in-process client ----------
+
+
+class ToolFailed(Exception):
+    """A tool returned an error result (the text the agent would read)."""
+
+
+class Agent:
+    """A space, a connection to it, and an MCP server fixed to that connection."""
+
+    def __init__(
+        self,
+        store: Store | None = None,
+        cfg: Settings | None = None,
+        visitor: str = "visitor-one-0000000",
+    ):
+        from conjury.mcp_server import build_server, services
+
+        self.store = store or make_store()
+        self.settings = cfg or settings()
+        self.connections, self.desk = services(self.store, self.settings)
+        self.space = Space(self.store, visitor)
+        self.user = self.space.user
+        _info, self.token = self.connections.create(self.user, self.space.id)
+        self.conn = self.connections.authenticate(self.token)
+        self.actor = self.conn.actor
+        self.server = build_server(
+            self.store, self.settings, self.connections, self.desk, token=self.token
+        )
+
+    async def acall(self, name: str, **args):
+        from mcp import Client
+
+        async with Client(self.server) as client:
+            return await client.call_tool(name, args)
+
+    def raw(self, name: str, **args):
+        return anyio.run(lambda: self.acall(name, **args))
+
+    def call(self, name: str, **args) -> dict:
+        result = self.raw(name, **args)
+        if result.is_error:
+            raise ToolFailed(result.content[0].text)
+        return result.structured_content
+
+    def fails(self, name: str, **args) -> str:
+        result = self.raw(name, **args)
+        assert result.is_error, result.structured_content
+        return result.content[0].text
+
+    # The person's side, straight on the desk.
+    def approve(self, outline_id: int, removed=(), notes=None):
+        return self.desk.approve(self.user, outline_id, list(removed), notes or {})
+
+    def outline(self, items, kind="initial", left_out=None):
+        return self.call("propose_outline", kind=kind, items=items, left_out=left_out or [])[
+            "outline"
+        ]
+
+    def build(self, items, **kw):
+        """Propose, approve and build every item; returns {title: node id}."""
+        outline = self.outline(items, **kw)
+        self.approve(outline["id"])
+        nodes = {}
+        for item in outline["items"]:
+            if item["root"] or item["deferred"]:
+                continue
+            nodes[item["title"]] = self.call("create_node", outline_item=item["id"])["created"][0]
+        return nodes
+
+
+@pytest.fixture
+def agent() -> Agent:
+    return Agent()

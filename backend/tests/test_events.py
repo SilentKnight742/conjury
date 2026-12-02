@@ -47,7 +47,7 @@ def build_history(space):
     space.apply(op(op="delete_node", node=gone))
     space.apply(op(op="rename_node", node=b, title="cursor"))
     space.store.grant(space.user, space.id, "agent:claude-code", "edit", a)
-    space.record(a, actor="agent:claude-code", on_behalf_of=space.user)
+    space.record(a, actor="agent:claude-code", on_behalf_of=space.user, source="self")
     deleted = space.record(c)
     space.apply(op(op="delete_record", record=deleted))
     return a
