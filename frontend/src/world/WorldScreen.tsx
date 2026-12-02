@@ -245,7 +245,7 @@ function WorldCanvas({ spaceId, worldId }: { spaceId: Id; worldId: Id }) {
         </div>
       </div>
       <FloatingWindow
-        storeKey="doctus.win.node-chat"
+        storeKey="conjury.win.node-chat"
         title="Node chat"
         badge={<span className="demo-badge">Scripted</span>}
         left={16}

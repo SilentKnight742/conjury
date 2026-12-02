@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" font-family="system-ui, sans-serif">
-  <!-- A wireframe of the checkout's pet details step (drawn for the Doctus demo). -->
+  <!-- A wireframe of the checkout's pet details step (drawn for the Conjury demo). -->
   <rect width="400" height="260" rx="10" fill="#f4f4f7"/>
   <rect x="0" y="0" width="400" height="34" rx="10" fill="#e4e4ec"/>
   <rect x="0" y="24" width="400" height="10" fill="#e4e4ec"/>

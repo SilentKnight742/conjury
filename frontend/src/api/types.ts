@@ -61,7 +61,7 @@ export interface WidgetType {
   name: string
   label: string
   description: string
-  /** Built in (ships with Doctus) or defined by a user or the AI. */
+  /** Built in (ships with Conjury) or defined by a user or the AI. */
   builtin: boolean
   /** The space a non-builtin type belongs to (null for builtins). */
   space_id: Id | null

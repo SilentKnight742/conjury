@@ -52,8 +52,8 @@ as context.
   says `main` is updated (`git pull` first).
 - Never force-push; never `--no-verify`.
 - Push over HTTPS with Apoorv's saved GitHub login, never SSH. Remote:
-  `https://github.com/SilentKnight742/doctus.git` (if Apoorv renames the repo
-  to `conjury`, he will say so; then update the remote URL, nothing else).
+  `https://github.com/SilentKnight742/conjury.git` (renamed from `doctus` on
+  2026-12-03).
 - Commit identity: `Apoorv Chitnis <77118742+SilentKnight742@users.noreply.github.com>`.
 - Show Apoorv a plan before each milestone and wait for his OK. Big
   milestones have checkpoints: stop with screenshots and wait.

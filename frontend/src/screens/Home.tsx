@@ -19,7 +19,7 @@ export function Home() {
     <div className="home">
       <div className="home-card">
         <div className="home-head">
-          <span className="brand">Doctus</span>
+          <span className="brand">Conjury</span>
           <DemoBadge />
         </div>
         <h1 className="home-title">Spaces</h1>
