@@ -141,7 +141,9 @@ cp backend/.env.example backend/.env   # CONJURY_DB, CONJURY_LLM, ...
 make dev-backend                       # http://127.0.0.1:8000/docs
 ```
 
-The server binds to `127.0.0.1` only. Requests that carry an `Origin` header
+The server binds to `127.0.0.1` only, and answers only to the Host headers
+`127.0.0.1:8000` and `localhost:8000` (`CONJURY_ALLOWED_HOSTS`; any other is
+a 403, which stops DNS rebinding). Requests that carry an `Origin` header
 must come from an allowed origin (`CONJURY_ALLOWED_ORIGINS`; by default the
 Vite dev server), on `/api` and `/mcp` alike; local clients that send no
 `Origin` (Claude Code, curl) pass.

@@ -133,3 +133,46 @@ def test_presence(agent):
     for _ in range(61):
         agent.store._clock()
     assert agent.connections.presence(agent.space.id) == {"connected": False}
+
+
+def test_host_gate():
+    """DNS rebinding: a page on evil.example resolved to 127.0.0.1 sends a
+    same-origin GET with no Origin header, but its Host names evil.example."""
+    client, _ = make_client()
+    with client:
+        _, made = _space_and_token(client)
+        token = {"Authorization": f"Bearer {made['token']}"}
+        for host in ("evil.example", "evil.example:8000", "localhost", "127.0.0.1:9999", ""):
+            bad = {"Host": host}
+            assert client.get("/api/spaces", headers={**V1, **bad}).status_code == 403, host
+            r = client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **token, **bad})
+            assert r.status_code == 403, host
+            assert client.get("/api/health", headers=bad).json() == {"detail": "Host not allowed."}
+        for host in ("127.0.0.1:8000", "localhost:8000", "LOCALHOST:8000"):
+            ok = {"Host": host}
+            assert client.get("/api/spaces", headers={**V1, **ok}).status_code == 200, host
+            r = client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **token, **ok})
+            assert r.status_code == 200, host
+
+
+def test_allowed_hosts_from_the_environment(monkeypatch):
+    from conjury.config import DEFAULT_HOSTS, load_settings
+
+    monkeypatch.delenv("CONJURY_ALLOWED_HOSTS", raising=False)
+    assert load_settings().allowed_hosts == DEFAULT_HOSTS == ("127.0.0.1:8000", "localhost:8000")
+    monkeypatch.setenv("CONJURY_ALLOWED_HOSTS", " 127.0.0.1:9000, Localhost:9000 ")
+    assert load_settings().allowed_hosts == ("127.0.0.1:9000", "localhost:9000")
+
+
+def test_the_default_hosts_refuse_anything_else():
+    import dataclasses
+
+    from fastapi.testclient import TestClient
+
+    from conftest import make_store, settings
+    from conjury.api import create_app
+
+    cfg = dataclasses.replace(settings(), allowed_hosts=("127.0.0.1:8000", "localhost:8000"))
+    client = TestClient(create_app(store=make_store(), settings=cfg))
+    assert client.get("/api/health").status_code == 403  # Host: testserver
+    assert client.get("/api/health", headers={"Host": "127.0.0.1:8000"}).json() == {"ok": True}

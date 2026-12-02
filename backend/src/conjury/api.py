@@ -111,17 +111,29 @@ class NewConnection(_Body):
 
 
 class OriginGate:
-    """Browsers send Origin; refuse any not on the list (DNS rebinding and
-    cross-site requests). Local clients without an Origin (Claude Code, curl)
-    pass."""
+    """Two checks on every HTTP request, /api and /mcp alike.
 
-    def __init__(self, app: ASGIApp, allowed: tuple[str, ...]):
+    Host: only the hosts the server is reached by (127.0.0.1:<port>,
+    localhost:<port>). A DNS-rebinding page reaches us under its own name,
+    and a same-origin GET from it carries no Origin header, so the Host is
+    what gives it away.
+
+    Origin: browsers send it on cross-site requests; refuse any not on the
+    list. Local clients without an Origin (Claude Code, curl) pass."""
+
+    def __init__(self, app: ASGIApp, allowed: tuple[str, ...], hosts: tuple[str, ...]):
         self.app = app
         self.allowed = set(allowed)
+        self.hosts = {h.lower() for h in hosts}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] == "http":
-            origin = dict(scope.get("headers") or []).get(b"origin")
+            headers = dict(scope.get("headers") or [])
+            host = headers.get(b"host", b"").decode("latin-1").strip().lower()
+            if host not in self.hosts:
+                await _send(send, 403, {"detail": "Host not allowed."})
+                return
+            origin = headers.get(b"origin")
             if origin is not None and origin.decode("latin-1") not in self.allowed:
                 await _send(send, 403, {"detail": "Origin not allowed."})
                 return
@@ -191,7 +203,7 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     app.state.store = store
     app.state.connections = connections
     app.state.desk = desk
-    app.add_middleware(OriginGate, allowed=settings.allowed_origins)
+    app.add_middleware(OriginGate, allowed=settings.allowed_origins, hosts=settings.allowed_hosts)
 
     @app.exception_handler(NotFound)
     async def _not_found(_: Request, exc: NotFound):
