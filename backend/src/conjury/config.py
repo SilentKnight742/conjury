@@ -7,6 +7,8 @@ from dotenv import find_dotenv, load_dotenv
 
 # The Vite dev server; browsers on any other origin are refused.
 DEFAULT_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
+# Host headers the server answers to; any other is refused (DNS rebinding).
+DEFAULT_HOSTS = ("127.0.0.1:8000", "localhost:8000")
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,7 @@ class Settings:
     # Where Claude Code reaches the MCP server (shown in the connect command).
     public_url: str = "http://127.0.0.1:8000"
     allowed_origins: tuple[str, ...] = field(default=DEFAULT_ORIGINS)
+    allowed_hosts: tuple[str, ...] = field(default=DEFAULT_HOSTS)
     # A connection counts as connected for this long after its last call.
     agent_presence_s: int = 60
     # Session limits per agent connection.
@@ -38,6 +41,7 @@ def load_settings() -> Settings:
     # Read .env from the working directory if present; real env vars win.
     load_dotenv(find_dotenv(usecwd=True), override=False)
     origins = os.environ.get("CONJURY_ALLOWED_ORIGINS")
+    hosts = os.environ.get("CONJURY_ALLOWED_HOSTS")
     return Settings(
         db_path=os.environ.get("CONJURY_DB", "conjury.db"),
         llm_provider=os.environ.get("CONJURY_LLM", "gemini"),
@@ -49,6 +53,11 @@ def load_settings() -> Settings:
             tuple(o.strip() for o in origins.split(",") if o.strip())
             if origins
             else DEFAULT_ORIGINS
+        ),
+        allowed_hosts=(
+            tuple(h.strip().lower() for h in hosts.split(",") if h.strip())
+            if hosts
+            else DEFAULT_HOSTS
         ),
         agent_presence_s=_int("CONJURY_AGENT_PRESENCE_S", 60),
         agent_max_calls=_int("CONJURY_AGENT_MAX_CALLS", 5000),

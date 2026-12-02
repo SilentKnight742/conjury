@@ -128,6 +128,11 @@ as context.
   issue: in the user's own fork, Claude Code reads the issue node, ticks plan
   steps and adds notes through Conjury; pushing, commenting and opening the
   PR are the user's actions or need the user's confirmation.
+- `docs/run.md` must start the mapping run (brief → outline → build) with
+  only the Conjury and GitHub MCP tools allowed: no Bash, no file tools.
+  The outline gate only binds MCP calls, so a shell would get around it.
+  Shell access is only for the later "work on the issue" step, scoped to the
+  fork's folder.
 - Dry run on a small public repo of your choice; then STOP. The real repo is
   chosen by Apoorv; that run is recorded together.
 - README: what is real and what is not yet. Open the PR and stop.

@@ -17,7 +17,14 @@ V2 = {"X-Conjury-Visitor": "visitor-two-0000000"}
 
 
 def settings() -> Settings:
-    return Settings(db_path=":memory:", llm_provider="fake", gemini_api_key=None, gemini_model="x")
+    return Settings(
+        db_path=":memory:",
+        llm_provider="fake",
+        gemini_api_key=None,
+        gemini_model="x",
+        # TestClient sends Host: testserver.
+        allowed_hosts=("testserver", "127.0.0.1:8000", "localhost:8000"),
+    )
 
 
 def ticking_clock(start: int = 1_764_590_400_000):
