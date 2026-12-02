@@ -25,7 +25,7 @@ import type {
 
 export { ApiError, ModelBusy, RateLimited, describeError, errorFor } from './errors'
 
-export interface DoctusApi {
+export interface ConjuryApi {
   /** `mock` in the prototype; `http` from N1. */
   kind: 'mock' | 'http'
   /** Called after any change (including an agent's tool calls mid-reply). */
@@ -62,4 +62,4 @@ export interface DoctusApi {
   resetDemo(): Promise<void>
 }
 
-export const api: DoctusApi = makeMockApi()
+export const api: ConjuryApi = makeMockApi()

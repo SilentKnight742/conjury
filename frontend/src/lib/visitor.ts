@@ -1,7 +1,7 @@
 // The anonymous visitor token. Kept in localStorage; when storage is
 // unavailable (private mode, blocked site data) it lives in memory for the
 // lifetime of the page.
-const KEY = 'doctus.visitor'
+const KEY = 'conjury.visitor'
 let memory: string | null = null
 
 function randomToken(): string {

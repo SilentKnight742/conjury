@@ -229,7 +229,7 @@ function SpaceCanvas({ spaceId }: { spaceId: Id }) {
       </div>
       {open && (
         <FloatingWindow
-          storeKey="doctus.win.connection"
+          storeKey="conjury.win.connection"
           title="Connection"
           left={412}
           width={Math.max(480, Math.min(900, window.innerWidth - 428))}
@@ -248,7 +248,7 @@ function SpaceCanvas({ spaceId }: { spaceId: Id }) {
         </FloatingWindow>
       )}
       <FloatingWindow
-        storeKey="doctus.win.space-chat"
+        storeKey="conjury.win.space-chat"
         title="Space chat"
         badge={<span className="demo-badge">Scripted</span>}
         left={16}
@@ -262,7 +262,7 @@ function SpaceCanvas({ spaceId }: { spaceId: Id }) {
         />
       </FloatingWindow>
       <FloatingWindow
-        storeKey="doctus.win.space-widgets"
+        storeKey="conjury.win.space-widgets"
         title={`Space widgets (${data.space_widgets.length})`}
         dock="top"
         right={16}

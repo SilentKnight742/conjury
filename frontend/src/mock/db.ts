@@ -170,7 +170,7 @@ export class Db {
   /** Register a non-builtin widget type on a space (the user/AI-defined path). */
   defineType(type: WidgetType): WidgetType {
     this.space(type.space_id ?? -1)
-    if (type.builtin) throw invalid('builtin: only Doctus ships builtin types')
+    if (type.builtin) throw invalid('builtin: only Conjury ships builtin types')
     const errors = validateType(type)
     if (errors.length) throw invalid(errors.join('; '))
     if (this.typesFor(type.space_id!).some((t) => t.name === type.name)) throw invalid(`name: "${type.name}" exists`)

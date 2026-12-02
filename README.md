@@ -1,4 +1,4 @@
-# Doctus
+# Conjury
 
 A visual workspace where an AI helps you build **nodes** and the
 **connections** between them, on one canvas. The v1 flagship is product
@@ -97,7 +97,7 @@ Inside a node, the space-defined Decision type, and the tracker window:
 
 ## How the prototype works
 
-- `frontend/src/api/client.ts` defines `DoctusApi`, the interface every
+- `frontend/src/api/client.ts` defines `ConjuryApi`, the interface every
   screen uses. In P0 it is backed by `frontend/src/mock/`; N1 adds an HTTP
   implementation of the same interface.
 - `mock/db.ts` holds the data and every rule: schema validation, the evidence
@@ -111,7 +111,7 @@ Inside a node, the space-defined Decision type, and the tracker window:
   node. The seed is the headline script played instantly, so the seeded
   space and the live demo match.
 - Data is kept in `localStorage` under a schema version
-  (`doctus.proto.version`). When the version changes, the saved data is
+  (`conjury.proto.version`). When the version changes, the saved data is
   dropped and the seed is loaded again. Every storage access is guarded;
   without storage the data lives in memory. **Reset demo** (on the home
   screen) reloads the seed.
@@ -183,7 +183,7 @@ the video. The small ffmpeg that Playwright ships can write `.webm`. An
 
 ```
 frontend/src/
-  api/        DoctusApi interface, v2 data shapes, errors (429/503 + Retry-After), SSE parser
+  api/        ConjuryApi interface, v2 data shapes, errors (429/503 + Retry-After), SSE parser
   mock/       in-browser db and rules, persistence, seed, mock API
     agents/   agent tools, scripted runner, the Petstore scripts
   schema/     built-in widget types, the Decision and Tracker types, validation

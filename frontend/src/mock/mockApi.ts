@@ -1,9 +1,9 @@
 /*
- * The prototype's API: the DoctusApi interface over the in-browser Db.
+ * The prototype's API: the ConjuryApi interface over the in-browser Db.
  * Every call is async with a small delay, returns copies (never live
  * objects), persists the change and notifies subscribers.
  */
-import type { DoctusApi } from '../api/client'
+import type { ConjuryApi } from '../api/client'
 import type { ChatScope } from '../api/types'
 import { Db, type DbState } from './db'
 import { answer, realPace, scopeKey, suggestionsFor, type Pace } from './agents/runner'
@@ -21,7 +21,7 @@ export interface MockOptions {
 
 const NOTIFY_MS = 30
 
-export function makeMockApi(opts: MockOptions = {}): DoctusApi {
+export function makeMockApi(opts: MockOptions = {}): ConjuryApi {
   const latency = opts.latency ?? 60
   const pace = opts.pace ?? realPace
   const load = opts.load ?? (() => loadState())
