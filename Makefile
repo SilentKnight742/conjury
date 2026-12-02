@@ -13,14 +13,14 @@ install-frontend: ## install frontend dependencies from the lockfile
 frontend/node_modules:
 	cd frontend && npm ci
 
-dev: install frontend/node_modules ## run backend (:8000) and frontend (:5173) together; Ctrl-C stops both
+dev: install frontend/node_modules ## run backend (127.0.0.1:8000) and frontend (:5173) together; Ctrl-C stops both
 	@trap 'kill 0' INT TERM EXIT; \
 	$(MAKE) --no-print-directory dev-backend & \
 	$(MAKE) --no-print-directory dev-frontend & \
 	wait
 
 dev-backend:
-	cd backend && uv run uvicorn conjury.main:app --reload --port 8000
+	cd backend && uv run uvicorn conjury.main:app --reload --host 127.0.0.1 --port 8000
 
 dev-frontend: frontend/node_modules
 	cd frontend && npm run dev

@@ -11,7 +11,7 @@ as `"$n1"`.
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 MAX_ID = 2**63 - 1
 MAX_OPS = 200
@@ -49,9 +49,9 @@ class CellAddr(_Op):
 
 
 class Endpoint(_Op):
-    """One end of a link, or a placement's target."""
+    """One end of a link, or a placement's target (only placements take widgets)."""
 
-    type: Literal["node", "record", "cell"]
+    type: Literal["node", "record", "cell", "widget"]
     id: IdOrRef
     # Only for cells: the slot within the record `id`.
     slot: SlotName | None = None
@@ -140,6 +140,70 @@ class Unplace(_Op):
     placement: IdOrRef
 
 
+# The kit's views (docs/design): what a widget can render.
+VIEWS = ("card", "list", "checklist", "map", "notes", "table", "metric")
+View = Literal["card", "list", "checklist", "map", "notes", "table", "metric"]
+Scalar = (
+    Annotated[str, StringConstraints(max_length=500)]
+    | Annotated[int, Field(ge=-(10**15), le=10**15)]
+    | Annotated[float, Field(allow_inf_nan=False)]
+    | bool
+    | None
+)
+QUERY_MAX = 200
+
+
+class QuerySpec(_Op):
+    """Records by shape, node (with or without descendants) or link; with
+    equality filters, an order, a limit, or counts. No expressions yet."""
+
+    node: IdOrRef
+    descendants: bool = False
+    shape: ShapeKey | None = None
+    linked_to: Endpoint | None = None
+    link_kind: KindKey | None = None
+    where: dict[SlotName, Scalar] = Field(default_factory=dict, max_length=10)
+    order_by: SlotName | None = None
+    desc: bool = False
+    limit: Annotated[int, Field(ge=1, le=QUERY_MAX, strict=True)] = 50
+    count: bool = False
+    group_by: SlotName | None = None
+
+
+class Binding(_Op):
+    """What a widget shows: a query, or chosen records."""
+
+    query: QuerySpec | None = None
+    records: list[IdOrRef] | None = Field(default=None, min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def _one(self):
+        if (self.query is None) == (self.records is None):
+            raise ValueError("a binding is either a query or a list of records")
+        return self
+
+
+class CreateWidget(_Op):
+    op: Literal["create_widget"]
+    ref: NewRef | None = None
+    node: IdOrRef
+    view: View
+    title: Title
+    binding: Binding
+
+
+class UpdateWidget(_Op):
+    op: Literal["update_widget"]
+    widget: IdOrRef
+    title: Title | None = None
+    binding: Binding | None = None
+
+
+class DeleteWidget(_Op):
+    op: Literal["delete_widget"]
+    widget: IdOrRef
+
+
 Operation = Annotated[
     CreateNode
     | RenameNode
@@ -151,7 +215,10 @@ Operation = Annotated[
     | Link
     | Unlink
     | Place
-    | Unplace,
+    | Unplace
+    | CreateWidget
+    | UpdateWidget
+    | DeleteWidget,
     Field(discriminator="op"),
 ]
 

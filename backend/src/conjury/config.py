@@ -1,9 +1,12 @@
 """Runtime settings, read from environment variables."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from dotenv import find_dotenv, load_dotenv
+
+# The Vite dev server; browsers on any other origin are refused.
+DEFAULT_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
 
 
 @dataclass(frozen=True)
@@ -12,15 +15,46 @@ class Settings:
     llm_provider: str  # "gemini" or "fake"
     gemini_api_key: str | None
     gemini_model: str
+    # Where Claude Code reaches the MCP server (shown in the connect command).
+    public_url: str = "http://127.0.0.1:8000"
+    allowed_origins: tuple[str, ...] = field(default=DEFAULT_ORIGINS)
+    # A connection counts as connected for this long after its last call.
+    agent_presence_s: int = 60
+    # Session limits per agent connection.
+    agent_max_calls: int = 5000
+    agent_max_writes: int = 2000
+    agent_max_outlines: int = 10
+    agent_max_messages: int = 500
+    agent_max_gaps: int = 100
+    agent_max_open_deletes: int = 20
+
+
+def _int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    return int(raw) if raw else default
 
 
 def load_settings() -> Settings:
     # Read .env from the working directory if present; real env vars win.
     load_dotenv(find_dotenv(usecwd=True), override=False)
+    origins = os.environ.get("CONJURY_ALLOWED_ORIGINS")
     return Settings(
         db_path=os.environ.get("CONJURY_DB", "conjury.db"),
         llm_provider=os.environ.get("CONJURY_LLM", "gemini"),
         gemini_api_key=os.environ.get("GEMINI_API_KEY"),
         # Model names change often; override with CONJURY_GEMINI_MODEL.
         gemini_model=os.environ.get("CONJURY_GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        public_url=os.environ.get("CONJURY_PUBLIC_URL", "http://127.0.0.1:8000").rstrip("/"),
+        allowed_origins=(
+            tuple(o.strip() for o in origins.split(",") if o.strip())
+            if origins
+            else DEFAULT_ORIGINS
+        ),
+        agent_presence_s=_int("CONJURY_AGENT_PRESENCE_S", 60),
+        agent_max_calls=_int("CONJURY_AGENT_MAX_CALLS", 5000),
+        agent_max_writes=_int("CONJURY_AGENT_MAX_WRITES", 2000),
+        agent_max_outlines=_int("CONJURY_AGENT_MAX_OUTLINES", 10),
+        agent_max_messages=_int("CONJURY_AGENT_MAX_MESSAGES", 500),
+        agent_max_gaps=_int("CONJURY_AGENT_MAX_GAPS", 100),
+        agent_max_open_deletes=_int("CONJURY_AGENT_MAX_OPEN_DELETES", 20),
     )
