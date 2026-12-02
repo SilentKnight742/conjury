@@ -5,11 +5,13 @@ A visual workspace where an AI helps you build **nodes** and the
 managers: understanding or improving a product through its endpoints, designs,
 flows and decisions.
 
-> **Status: P0, a clickable prototype.** The UI below runs entirely in the
-> browser on a mock API, and the agents are **scripted demos**, not a model.
-> The data shapes match what the N1 backend will serve. The product was
-> redirected on 2026-11-28; the v1 learning product (tutor, cartographer,
-> concepts) is in git history and its backend is removed in N1.
+> **Status: being rebuilt as Conjury** (renamed on 2026-12-02; this README is
+> rewritten in G4). The frontend below is P0, a clickable prototype on a mock
+> API with **scripted demo** agents. The backend is G1, the **kernel**: cells,
+> links, operations as append-only events, placements, grants, nested nodes,
+> shapes and records, behind a REST API (see "Backend" below). The plan is in
+> `CLAUDE.md` and `docs/architecture.md`. The old learning product is in git
+> history.
 
 ![Demo: the space agent builds a Petstore space, reasons become a new node, a node agent edits an endpoint](docs/demo/p0-demo.gif)
 
@@ -128,12 +130,37 @@ API key.
 cd frontend && npm ci && npm run dev    # http://localhost:5173
 ```
 
+## Backend (G1: the kernel)
+
+Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/). No API key: the
+kernel does not call a model.
+
+```bash
+cp backend/.env.example backend/.env   # CONJURY_DB, CONJURY_LLM, ...
+make dev-backend                       # http://localhost:8000/docs
+```
+
+- Every write is a batch of operations through one path, `Store.apply()`:
+  validated against the current state in one transaction, then recorded as
+  an append-only event. A batch that breaks a rule changes nothing and is
+  recorded as a *refused* event (validator code, operation index); a body
+  that fails to parse is a plain 422 with no event.
+- `POST /api/spaces/{id}/apply` takes a batch directly; the other write
+  routes (nodes, records, cells, links, placements) are thin wrappers over it.
+- Values from outside carry a `source` and are tainted (`outside`); values
+  derived from tainted cells stay tainted (`derived`); agent writes with no
+  source are tainted (`agent`). Only a user writing plainly clears taint.
+- Requests carry an anonymous `X-Conjury-Visitor` token; everything is
+  scoped by grants (single user for now: you own the spaces you create).
+
 ## Tests and lint
 
 ```bash
+make test            # backend (pytest, offline) and frontend (Vitest)
+make lint            # ruff, oxlint and tsc
+make test-backend    # kernel: cells, apply, nesting, links, events and replay,
+                     # taint, grants, API, the bad-input sweep
 make test-frontend   # Vitest: schema validation, mock rules, agent scripts, storage
-make lint-frontend   # oxlint and tsc
-make test            # also runs the v1 backend tests (until N1 removes them)
 ```
 
 Screenshots and the demo recording (not part of CI; Playwright, optionally
@@ -167,15 +194,18 @@ frontend/src/
   chat/       chat panel, messages with tool lines, composer, markdown
   shell/      top-bar crumbs, floating windows
   theme.css   design tokens (light)
-backend/      the v1 learning backend, removed in N1
+backend/src/conjury/
+  kernel/     model.py (cell kinds, shapes, link kinds), ops.py (operations),
+              store.py (schema, apply(), taint, reads, replay)
+  api.py      REST API over the kernel
+  llm/        model providers (kept for later milestones; unused by G1)
 ```
 
 ## Next
 
-N1 data model and API (FastAPI + SQLite, the same shapes), N2 space and node
-agents (Gemini by default; Anthropic and OpenAI; bring your own key), N3/N4
-connect these screens to the real API, N5 OpenAPI import, uploads and an MCP
-server. See `CLAUDE.md`.
+G2 Conjury as an MCP server (Claude Code as the agent, the brief, questions
+and outline approval), G3 the designed screens on the real API, live, and G4
+the contributor mod with a real run. See `CLAUDE.md`.
 
 ## Current limits (prototype)
 

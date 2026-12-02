@@ -7,8 +7,8 @@ Skipped unless GEMINI_API_KEY is set (in the environment or .env).
 import pytest
 from pydantic import BaseModel
 
-from doctus.config import load_settings
-from doctus.llm import Turn
+from conjury.config import load_settings
+from conjury.llm import Turn
 
 pytestmark = pytest.mark.live
 
@@ -23,7 +23,7 @@ def llm():
     settings = load_settings()
     if not settings.gemini_api_key:
         pytest.skip("GEMINI_API_KEY not set")
-    from doctus.llm.gemini import GeminiLLM
+    from conjury.llm.gemini import GeminiLLM
 
     return GeminiLLM(api_key=settings.gemini_api_key, model=settings.gemini_model)
 

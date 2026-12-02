@@ -1,8 +1,8 @@
 import pytest
 from pydantic import BaseModel
 
-from doctus.llm import FakeLLM, LLMError
-from doctus.llm.base import _strip_fences
+from conjury.llm import FakeLLM, LLMError
+from conjury.llm.base import _strip_fences
 
 
 class Answer(BaseModel):
@@ -37,4 +37,4 @@ def test_code_fences_are_stripped():
 
 
 def test_gemini_module_imports():
-    from doctus.llm.gemini import GeminiLLM  # noqa: F401
+    from conjury.llm.gemini import GeminiLLM  # noqa: F401

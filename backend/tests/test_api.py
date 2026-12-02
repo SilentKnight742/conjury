@@ -1,131 +1,156 @@
-import pytest
-from fastapi.testclient import TestClient
+"""The REST API: one happy path per endpoint, and the exact status codes for
+refusals (422 with code and event id) versus parse errors (422, no event)."""
 
-from doctus.api import create_app
-from doctus.config import Settings
-from doctus.llm import FakeLLM
-from doctus.mastery import DAY, PlaceholderDecayModel
-from doctus.store import Store
-
-V1 = {"X-Doctus-Visitor": "visitor-one-0000000"}
-V2 = {"X-Doctus-Visitor": "visitor-two-0000000"}
-
-SKELETON = {
-    "concepts": [
-        {"name": "Vectors", "summary": "Lists of numbers."},
-        {"name": "Dot product", "summary": "Similarity of two vectors."},
-        {"name": "Attention", "summary": "Weighted mixing of values."},
-        {"name": "vectors", "summary": "duplicate in different case"},
-    ],
-    "links": [
-        {"prerequisite": "Vectors", "concept": "Dot product", "reason": "operates on vectors"},
-        {"prerequisite": "Dot product", "concept": "Attention", "reason": "scores use it"},
-        {"prerequisite": "Attention", "concept": "Attention", "reason": "self link"},
-        {"prerequisite": "Unknown thing", "concept": "Attention", "reason": "not proposed"},
-    ],
-}
+from conftest import V1, V2, make_client
 
 
-class Clock:
-    def __init__(self):
-        self.now = 1_000_000.0
-
-    def __call__(self):
-        return self.now
-
-
-@pytest.fixture
-def env():
-    clock = Clock()
-    llm = FakeLLM()
-    store = Store(":memory:", clock=clock)
-    settings = Settings(
-        db_path=":memory:",
-        llm_provider="fake",
-        gemini_api_key=None,
-        gemini_model="x",
-    )
-    app = create_app(
-        store=store, llm=llm, mastery=PlaceholderDecayModel(), settings=settings, clock=clock
-    )
-    return TestClient(app), llm, store, clock
-
-
-def _subject_with_graph(client, llm):
-    subject = client.post(
-        "/api/subjects", json={"title": "Transformers", "goal": "read papers"}, headers=V1
+def setup():
+    client, store = make_client()
+    space = client.post(
+        "/api/spaces",
+        json={"title": "lumen", "brief": "First contribution.", "repo": "https://github.com/l/l"},
+        headers=V1,
     ).json()
-    llm.queue_json(SKELETON)
-    proposals = client.post(f"/api/subjects/{subject['id']}/skeleton", headers=V1).json()
-    for p in proposals:
-        assert client.post(f"/api/proposals/{p['id']}/accept", headers=V1).status_code == 200
-    return subject, client.get(f"/api/subjects/{subject['id']}/graph", headers=V1).json()
+    return client, store, space
 
 
-def test_visitor_header_required(env):
-    client, *_ = env
-    assert client.get("/api/subjects").status_code == 422
+def test_spaces():
+    client, _, space = setup()
+    assert space["space"]["title"] == "lumen"
+    brief = {c["slot"]: c["value"] for c in space["brief"]["cells"]}
+    assert brief == {"text": "First contribution.", "repo": "https://github.com/l/l"}
+    assert space["event"]["operations"][0]["op"] == "create_space"
+    sid = space["space"]["id"]
+    assert [s["id"] for s in client.get("/api/spaces", headers=V1).json()] == [sid]
+    assert client.get("/api/spaces", headers=V2).json() == []
+    got = client.get(f"/api/spaces/{sid}", headers=V1).json()
+    assert got["counts"] == {"nodes": 1, "records": 1, "links": 0, "events": 1}
+    assert client.get(f"/api/spaces/{sid}", headers=V2).status_code == 404
 
 
-def test_skeleton_filters_duplicates_self_links_and_unknown_names(env):
-    client, llm, *_ = env
-    subject = client.post("/api/subjects", json={"title": "Transformers"}, headers=V1).json()
-    llm.queue_json(SKELETON)
-    proposals = client.post(f"/api/subjects/{subject['id']}/skeleton", headers=V1).json()
-    kinds = [(p["kind"], p.get("name") or (p["prerequisite"], p["concept"])) for p in proposals]
-    assert kinds == [
-        ("node", "Vectors"),
-        ("node", "Dot product"),
-        ("node", "Attention"),
-        ("edge", ("Vectors", "Dot product")),
-        ("edge", ("Dot product", "Attention")),
+def test_bad_brief_is_a_plain_422():
+    client, store, _ = setup()
+    r = client.post(
+        "/api/spaces", json={"title": "x", "brief": "b", "repo": "not a url"}, headers=V1
+    )
+    assert r.status_code == 422
+    assert "event_id" not in r.json()
+    assert len(store.all_events()) == 1
+
+
+def test_nodes_records_links_and_placements():
+    client, _, space = setup()
+    sid = space["space"]["id"]
+    a = client.post(
+        f"/api/nodes/{sid}/children",
+        json={"title": "Python bindings", "x": 20, "y": 40},
+        headers=V1,
+    ).json()["id"]
+    b = client.post(f"/api/nodes/{a}/children", json={"title": "cursor.rs"}, headers=V1).json()[
+        "id"
     ]
+    node = client.get(f"/api/nodes/{sid}", headers=V1).json()
+    assert [c["id"] for c in node["children"]] == [a]
+    assert node["placements"][0]["target"] == {"type": "node", "id": a}
+    assert client.patch(f"/api/nodes/{b}", json={"title": "cursor"}, headers=V1).status_code == 200
+    tree = client.get(f"/api/nodes/{sid}/tree?depth=5", headers=V1).json()
+    assert tree["children"][0]["children"][0]["title"] == "cursor"
+
+    rec = client.post(
+        f"/api/nodes/{b}/records",
+        json={"shape": "core.note", "cells": {"title": "fetchmany"}, "source": "github:l/l#431"},
+        headers=V1,
+    )
+    assert rec.status_code == 201
+    rid = rec.json()["id"]
+    assert rec.json()["record"]["cells"][0]["mark"] == "outside"
+    assert [
+        r["id"] for r in client.get(f"/api/nodes/{b}/records?shape=core.note", headers=V1).json()
+    ] == [rid]
+    cell = client.patch(
+        f"/api/records/{rid}/cells/body", json={"value": "size is never read"}, headers=V1
+    )
+    assert cell.status_code == 200
+    link = client.post(
+        "/api/links",
+        json={
+            "kind": "core.references",
+            "from": {"type": "record", "id": rid},
+            "to": {"type": "node", "id": a},
+        },
+        headers=V1,
+    )
+    assert link.status_code == 201
+    assert (
+        client.get(f"/api/records/{rid}", headers=V1).json()["links"][0]["id"] == link.json()["id"]
+    )
+    placed = client.put(
+        f"/api/nodes/{b}/placements",
+        json={"target": {"type": "record", "id": rid}, "x": 0, "y": 0},
+        headers=V1,
+    ).json()["id"]
+    assert client.delete(f"/api/placements/{placed}", headers=V1).status_code == 200
+    assert client.delete(f"/api/links/{link.json()['id']}", headers=V1).status_code == 200
+    c = client.post(f"/api/nodes/{sid}/children", json={"title": "C"}, headers=V1).json()["id"]
+    assert client.post(f"/api/nodes/{b}/move", json={"parent_id": c}, headers=V1).status_code == 200
+    assert client.delete(f"/api/records/{rid}", headers=V1).status_code == 200
+    assert client.delete(f"/api/nodes/{c}", headers=V1).status_code == 200
+    assert client.get(f"/api/nodes/{b}", headers=V1).status_code == 404
 
 
-def test_accepting_skeleton_builds_graph(env):
-    client, llm, *_ = env
-    _, graph = _subject_with_graph(client, llm)
-    names = [n["name"] for n in graph["nodes"]]
-    assert names == ["Vectors", "Dot product", "Attention"]  # no origin concept any more
-    assert len(graph["edges"]) == 2
-    assert graph["proposal_stats"]["accepted"] == 5
-    assert all(n["level"] == 0 for n in graph["nodes"])
+def test_apply_and_events():
+    client, _, space = setup()
+    sid = space["space"]["id"]
+    ok = client.post(
+        f"/api/spaces/{sid}/apply",
+        json={
+            "operations": [
+                {"op": "create_node", "ref": "a", "parent": sid, "title": "A"},
+                {
+                    "op": "create_record",
+                    "node": "$a",
+                    "shape": "core.note",
+                    "cells": {"title": "n"},
+                },
+            ]
+        },
+        headers=V1,
+    )
+    assert ok.status_code == 201
+    a = ok.json()["operations"][0]["id"]
+    refused = client.post(
+        f"/api/spaces/{sid}/apply",
+        json={
+            "operations": [
+                {"op": "move_node", "node": a, "parent": a},
+            ]
+        },
+        headers=V1,
+    )
+    assert refused.status_code == 422
+    body = refused.json()
+    assert (body["code"], body["index"]) == ("node.cycle", 0)
+    event = client.get(f"/api/events/{body['event_id']}", headers=V1).json()
+    assert event["status"] == "refused"
+    # A parse error: 422 without an event.
+    parse = client.post(
+        f"/api/spaces/{sid}/apply", json={"operations": [{"op": "nope"}]}, headers=V1
+    )
+    assert parse.status_code == 422
+    assert "event_id" not in parse.json()
+    changed = client.get(f"/api/spaces/{sid}/events", headers=V1).json()["events"]
+    assert [e["status"] for e in changed] == ["applied", "applied"]
+    inspector = client.get(f"/api/spaces/{sid}/events?include_refused=true", headers=V1).json()
+    assert len(inspector["events"]) == 3
+    by_node = client.get(f"/api/nodes/{a}/events", headers=V1).json()["events"]
+    assert len(by_node) == 1
+    assert client.get(f"/api/events/{body['event_id']}", headers=V2).status_code == 404
 
 
-def test_other_visitor_cannot_see_graph(env):
-    client, llm, *_ = env
-    subject, _ = _subject_with_graph(client, llm)
-    assert client.get(f"/api/subjects/{subject['id']}/graph", headers=V2).status_code == 404
-
-
-def test_edge_accept_before_node_gives_clear_409(env):
-    client, llm, *_ = env
-    subject = client.post("/api/subjects", json={"title": "T"}, headers=V1).json()
-    llm.queue_json(SKELETON)
-    proposals = client.post(f"/api/subjects/{subject['id']}/skeleton", headers=V1).json()
-    edge = next(p for p in proposals if p["kind"] == "edge")
-    res = client.post(f"/api/proposals/{edge['id']}/accept", headers=V1)
-    assert res.status_code == 409
-    assert "Accept these concepts first" in res.json()["detail"]
-
-
-def test_bad_model_output_returns_502(env):
-    client, llm, *_ = env
-    subject = client.post("/api/subjects", json={"title": "T"}, headers=V1).json()
-    llm.queue_json("garbage")
-    llm.queue_json("still garbage")
-    assert client.post(f"/api/subjects/{subject['id']}/skeleton", headers=V1).status_code == 502
-
-
-def test_graph_shows_strength_decay(env):
-    client, llm, store, clock = env
-    _, graph = _subject_with_graph(client, llm)
-    node_id = graph["nodes"][0]["id"]
-    model = PlaceholderDecayModel()
-    store.set_mastery(node_id, model.record_test({}, 1.0, clock.now))
-    subject_id = graph["subject"]["id"]
-
-    fresh = client.get(f"/api/subjects/{subject_id}/graph", headers=V1).json()["nodes"][0]
-    clock.now += 5 * DAY
-    later = client.get(f"/api/subjects/{subject_id}/graph", headers=V1).json()["nodes"][0]
-    assert fresh["strength"] > later["strength"] > 0
+def test_blocks():
+    client, _, _ = setup()
+    keys = [s["key"] for s in client.get("/api/shapes").json()]
+    assert {"core.brief", "core.note", "t.all"} <= set(keys)
+    kinds = [k["key"] for k in client.get("/api/link-kinds").json()]
+    assert {"core.related", "core.references"} <= set(kinds)
+    assert client.get("/api/health").json() == {"ok": True}

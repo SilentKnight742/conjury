@@ -1,6 +1,6 @@
 """The one interface every model provider implements.
 
-Doctus only needs two things from a model:
+Conjury only needs two things from a model:
   * a chat reply as plain text, whole or streamed in pieces;
   * a structured answer validated against a Pydantic schema.
 

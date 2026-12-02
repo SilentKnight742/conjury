@@ -17,6 +17,7 @@ __pycache__/
 *.db-shm
 *.db.bak
 *.db.pre-m3
+*.db.v1
 
 # node (frontend arrives in M2)
 node_modules/

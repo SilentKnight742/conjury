@@ -2,7 +2,7 @@
 
 Queue the answers you want with `queue_json` / `queue_chat`. When the
 queue is empty it falls back to a simple canned answer, so the app
-can be clicked through with no API key (DOCTUS_LLM=fake).
+can be clicked through with no API key (CONJURY_LLM=fake).
 
 A queued chat answer may be a `FakeStream`: explicit chunks (an Exception
 chunk is raised at that point) plus hooks run just before a given chunk is
