@@ -1,146 +1,148 @@
-/*
- * Theme tokens. Every colour, font, size, radius, spacing and timing value
- * the app uses is defined here; components refer only to these variables.
- *
- * The palette is provisional (2026-11-23): an indigo accent, distinct from
- * mindmap.io's teal, until the design pass.
- */
+/* Conjury theme: every value the screens use, as CSS variables.
+   Conjury is a visual workspace an agent (Claude Code, over MCP) builds from your brief.
+   Light mode only. Black and white; colour only for small signals.
+   Fonts are free and self-hosted:
+     npm i @fontsource/inter @fontsource/jetbrains-mono
+     import "@fontsource/inter/400.css"; import "@fontsource/inter/500.css";
+     import "@fontsource/inter/600.css"; import "@fontsource/jetbrains-mono/400.css";
+     import "@fontsource/jetbrains-mono/500.css";
+   Contrast: every text/background pair below meets WCAG AA (4.5:1) at the sizes used. */
 
 :root {
-  color-scheme: light;
+  /* ---- Ink and surfaces ---- */
+  --color-ink: #141414;              /* primary text, strong borders, primary buttons */
+  --color-ink-on: #FFFFFF;           /* text on ink */
+  --color-text: #2E2E2E;             /* body text inside cards */
+  --color-text-2: #3D3D3A;           /* secondary text, quiet titles */
+  --color-text-muted: #5C5C5C;       /* meta, labels */
+  --color-text-faint: #77776F;       /* provenance lines, footers (4.6:1 on white) */
+  --color-text-disabled: #A3A39F;    /* disabled only; never for information */
 
-  /* ---- colour: surfaces and text ---- */
-  --color-bg: #f6f6f8;
-  --color-surface: #ffffff;
-  --color-surface-2: #f0f0f4;
-  --color-surface-hover: #e9e9ef;
-  --color-text: #1b1b22;
-  --color-text-muted: #6b6b78;
-  --color-text-faint: #9c9cab;
-  --color-border: #e2e2ea;
-  --color-border-strong: #c4c4d0;
-  --color-focus: #6b5bd6;
-  --color-overlay-shadow: rgba(24, 24, 40, 0.08);
-  --color-card-shadow: rgba(24, 24, 40, 0.06);
+  --color-canvas: #FCFCFB;           /* canvas background behind the dots */
+  --color-surface: #FFFFFF;          /* cards, widgets, windows */
+  --color-surface-sunken: #FAFAF8;   /* code fields, table headers, expanded rows */
+  --color-surface-tint: #F3F3F0;     /* agent bubbles, today column, hover rows */
+  --color-surface-tint-2: #F1F1EE;   /* selected crumb, done stage chip */
 
-  /* ---- colour: roles ---- */
-  --color-accent: #6b5bd6;
-  --color-accent-hover: #5a4ac4;
-  --color-accent-text: #ffffff;
-  --color-accent-soft: #eeebfc;
-  --color-accent-soft-text: #4b3db0;
-  --color-danger: #b42318;
-  --color-danger-bg: #fdecea;
-  --color-warn: #b25e09;
-  --color-warn-bg: #fef3e2;
-  --color-user-bubble: #f0f0f4;
-  --color-code-bg: #f0f0f4;
+  --color-border: #D4D4D0;           /* windows, quiet widgets */
+  --color-border-control: #DCDCD8;   /* buttons, inputs, toolbar groups */
+  --color-border-node-quiet: #ABABA6;/* quiet node card */
+  --color-border-strong: #141414;    /* nodes and widgets that need attention, focus, selected */
+  --color-divider: #F0F0ED;          /* inside widgets and windows */
+  --color-divider-row: #F3F3F0;      /* between rows */
+  --color-ghost-border: #BDBDB8;     /* approved but not built yet (dashed) */
+  --color-code-hot: #FFF4D6;         /* the line a code excerpt is about */
+  --color-skeleton: #F0F0ED;
+  --color-skeleton-shine: #E4E4E0;
 
-  /* ---- colour: canvas ---- */
-  --color-canvas: #f6f6f8;
-  --color-connector: #c9c9d6;
-  --color-card-selected: #6b5bd6;
-  --color-origin-ring: #b9b0f0;
-  --color-fresh: rgba(107, 91, 214, 0.35);
-  --color-suggestion: #8a8a99;
-  --color-suggestion-border: #d8d8e2;
+  /* ---- Canvas dots ---- */
+  --dot-size: 2px;                   /* radius 1px */
+  --dot-gap: 20px;                   /* grid pitch; everything snaps to it */
+  --dot-color: rgba(20, 20, 20, 0.085);
+  --dot-color-under-drag: rgba(20, 20, 20, 0.6);   /* radius grows to 1.9px */
 
-  /* ---- typography ---- */
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-prose: var(--font-sans);
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-size-2xs: 0.6875rem;
-  --font-size-xs: 0.75rem;
-  --font-size-sm: 0.8125rem;
-  --font-size-md: 0.9375rem;
-  --font-size-lg: 1.125rem;
-  --font-size-xl: 1.5rem;
-  --font-weight-normal: 400;
-  --font-weight-medium: 500;
-  --font-weight-bold: 600;
-  --line-height-tight: 1.3;
-  --line-height-prose: 1.55;
+  /* ---- Severity (signals only: glyphs, chips, single values) ---- */
+  --sev-act: #D23B2C;        --sev-act-text: #A8231A;    --sev-act-bg: #FCEAE8;    /* act now: filled circle */
+  --sev-watch: #C98A00;      --sev-watch-text: #7A5200;  --sev-watch-bg: #FBF1DC;  /* watch: filled square */
+  --sev-you: #2F6BEA;        --sev-you-text: #1F4FBF;    --sev-you-bg: #E8EFFD;    /* needs you: ring */
+  --sev-changed: #8E8E92;    --sev-changed-text: #4A4A47;--sev-changed-bg: #F0F0EE;/* changed: gray ring */
+  --sev-quiet: #DADAD6;      --sev-quiet-text: #5C5C5C;  --sev-quiet-bg: #F3F3F0;  /* quiet: no glyph on cards */
 
-  /* ---- spacing ---- */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
-  --space-7: 3rem;
+  /* ---- Type ---- */
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --text-2xs: 10px;   /* mono kind labels (STATUS, TABLE), uppercase, +0.06em */
+  --text-xs: 11px;    /* table headers, provenance in rows */
+  --text-sm: 11.5px;  /* meta, provenance, section labels */
+  --text-12: 12px;
+  --text-md: 12.5px;  /* rows, signal lines, small buttons */
+  --text-13: 13px;    /* body inside cards and windows */
+  --text-base: 13.5px;/* widget titles, field values */
+  --text-14: 14px;    /* breadcrumb, window intro */
+  --text-lg: 15px;    /* node title, window title */
+  --text-xl: 20px;    /* status word (Failing), empty-state title */
+  --text-2xl: 28px;   /* metric value */
+  --text-3xl: 34px;   /* hero metric */
+  --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600;
+  --leading-tight: 1.25; --leading-body: 1.45; --leading-relaxed: 1.5;
+  --tracking-label: 0.06em;
 
-  /* ---- shape ---- */
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-card: 14px;
-  --radius-pill: 999px;
-  --border-width: 1px;
-  --border-width-strong: 2px;
-  --shadow-overlay: 0 8px 28px var(--color-overlay-shadow);
-  --shadow-card: 0 1px 3px var(--color-card-shadow), 0 4px 14px var(--color-card-shadow);
+  /* ---- Spacing (4-based, with 2 and 6 for tight UI) ---- */
+  --space-0: 2px; --space-1: 4px; --space-2: 6px; --space-3: 8px; --space-4: 10px;
+  --space-5: 12px; --space-6: 14px; --space-7: 16px; --space-8: 20px; --space-9: 24px;
+  --space-10: 32px; --space-11: 40px;
+  --gap-canvas-items: 20px;          /* minimum gap between things on a canvas (no overlap) */
 
-  /* ---- canvas sizes (read by src/canvas: px) ---- */
-  --card-width: 380px;
-  --note-width: 300px;
-  /* The answer area of a card: about 9 lines of prose, then it scrolls. */
-  --card-body-max-height: 13.5rem;
-  --card-prompt-lines: 3;
-  --connector-width: 1.5px;
-  /* Table cells keep words whole; a table wider than its card scrolls sideways. */
-  --table-cell-min: 4.5rem;
-  --table-cell-max: 16rem;
+  /* ---- Sizes ---- */
+  --header-h: 56px;
+  --node-w: 300px; --node-quiet-w: 220px; --node-quiet-h: 52px;
+  --node-signal-row-h: 36px;         /* card h = 28 + 22 + 10 + n*36 + (n-1)*8 */
+  --widget-head-h: 44px; --widget-foot-h: 30px;
+  --window-w: 440px; --window-head-h: 48px;
+  --preview-w: 600px; --preview-h: 700px; /* a node grown into its in-place preview */
+  --preview-inset: 20px;             /* min distance from the canvas edge when clamped */
+  --chat-input-h: 40px; --chat-bubble-max: 88%;
+  --outline-mark-w: 16px; --outline-mark-h: 11px; --outline-indent: 18px;
+  --checkbox: 16px; --plan-row-pad-y: 9px;
+  --control-h-sm: 28px; --control-h: 32px; --control-h-lg: 36px; --input-h: 40px;
+  --row-h-dense: 32px; --row-h: 44px;
+  --glyph: 8px; --glyph-lg: 10px;
 
-  /* ---- layout sizes ---- */
-  --home-width: 36rem;
-  --composer-max-height: 240px;
+  /* ---- Radii ---- */
+  --radius-tag: 4px; --radius-sm: 6px; --radius-control: 8px; --radius-group: 10px;
+  --radius-card: 12px; --radius-window: 14px; --radius-section: 16px; --radius-pill: 999px;
 
-  /* ---- motion ---- */
-  --duration-fast: 120ms;
-  /* Sibling moves when the tree grows (also the viewport pan that keeps the selection still). */
-  --duration-layout: 320ms;
-  --duration-new-highlight: 2500ms;
-  --duration-typing: 1.2s;
+  /* ---- Borders ---- */
+  --border-card: 1.5px;              /* nodes, widgets */
+  --border-hairline: 1px;            /* windows, controls, dividers */
+  --border-focus: 2px;
+
+  /* ---- Shadows and rings ---- */
+  --shadow-rest: 0 1px 2px rgba(20, 20, 20, 0.05);
+  --shadow-hover: 0 12px 30px rgba(20, 20, 20, 0.12);
+  --shadow-window: 0 18px 50px rgba(20, 20, 20, 0.12), 0 1px 3px rgba(20, 20, 20, 0.05);
+  --shadow-pill: 0 8px 24px rgba(20, 20, 20, 0.10);
+  --shadow-drag: 0 18px 40px rgba(20, 20, 20, 0.18);
+  --shadow-toast: 0 16px 40px rgba(20, 20, 20, 0.14);
+  --shadow-preview: 0 24px 64px rgba(20, 20, 20, 0.16), 0 2px 6px rgba(20, 20, 20, 0.06);
+  --ring-focus: 0 0 0 4px rgba(20, 20, 20, 0.08);
+  --ring-new: 0 0 0 6px rgba(20, 20, 20, 0.10);
+  --ring-flash: 0 0 0 5px rgba(20, 20, 20, 0.10);
+
+  /* ---- Opacity ---- */
+  --opacity-preview-others: 0.22;    /* the rest of the space while a node is previewed in place */
+  --opacity-preview-dots: 0.35;      /* the dot field while a node is previewed in place */
+  --opacity-dim: 0.16;               /* unrelated nodes in relation focus */
+  --opacity-removed: 0.5;            /* an outline row you removed (struck through) */
+
+  /* ---- Motion ---- */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-snap: cubic-bezier(0.3, 1.4, 0.5, 1);
+  --dur-press: 120ms;     /* lift on drag start */
+  --dur-drop: 190ms;      /* snap to the dots on drop */
+  --dur-hover: 200ms;
+  --dur-ui: 240ms;        /* toolbar, chips, dimming */
+  --dur-enter: 420ms;     /* card/window entering */
+  --dur-move: 520ms;      /* cards sliding to new places (lens, sections, resize) */
+  --dur-window: 480ms;    /* window/chat resizing */
+  --dur-preview: 420ms;   /* node growing into its preview (left/top/width/height) */
+  --dur-preview-content: 260ms; --delay-preview-content: 180ms; /* content fades in after the card starts growing */
+  --dur-new: 1600ms;      /* "NEW" ring and highlight on things that just arrived */
+  --dur-dots: 280ms;      /* dots fading out or back without a ripple */
+  --dur-flash: 830ms;     /* dots flash on drop (180 full + 650 fade) */
+  --ripple-speed: 0.42;   /* px per ms: the small dot ripple when something new lands (JS) */
+  --ripple-band: 40px;    /* width of the wave front (JS) */
+  --ripple-reach: 360px;
+  --ripple-life: 1300ms;
+
+  /* ---- Layers ---- */
+  --z-canvas: 0; --z-items: 2; --z-dragging: 6; --z-toolbar: 8; --z-close-catcher: 8; --z-preview: 10;
+  --z-header: 9; --z-window: 14; --z-toast: 30; --z-tooltip: 30;
 }
 
-
-
-/* ---- v2 prototype tokens (worlds, widgets, badges) ---- */
-:root {
-  --world-indigo: #6b5bd6;
-  --world-teal: #1f9d8f;
-  --world-amber: #c98a12;
-  --world-rose: #d0507a;
-  --world-sky: #2f86d6;
-  --world-olive: #7a8f2a;
-  --world-slate: #6b7280;
-
-  --tone-info-bg: #e6f0fb;
-  --tone-info-text: #1d5fa8;
-  --tone-success-bg: #e3f4e8;
-  --tone-success-text: #1f7a3a;
-  --tone-warn-bg: #fdf0dc;
-  --tone-warn-text: #94590a;
-  --tone-danger-bg: #fdeaea;
-  --tone-danger-text: #b42318;
-  --tone-muted-bg: #efeff3;
-  --tone-muted-text: #6b6b78;
-
-  --color-line: #a9a9bb;
-  --color-line-open: var(--color-accent);
-  --color-line-selected: #c98a12;
-  --color-ai: var(--color-accent-soft);
-  --color-ai-text: var(--color-accent-soft-text);
-  --color-sheet-shadow: rgba(24, 24, 40, 0.1);
-
-  --node-card-width: 200px;
-  --node-card-height: 44px;
-  --node-summary-width: 260px;
-  --float-shadow: 0 10px 32px rgba(24, 24, 40, 0.16), 0 2px 6px rgba(24, 24, 40, 0.08);
-  --duration-arrange: 450ms;
-  --sheet-height: 42%;
-  --widget-head-height: 2.25rem;
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-enter: 0ms; --dur-move: 0ms; --dur-window: 0ms; --dur-preview: 0ms;
+    --delay-preview-content: 0ms; --dur-new: 0ms; --ripple-life: 0ms;
+  }
 }
-
-

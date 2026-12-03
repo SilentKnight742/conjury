@@ -1,85 +1,42 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { api, describeError } from '../api/client'
-import { DemoBadge } from '../shell/AppShell'
+/** Home (undesigned): your spaces, and a new one. */
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { api } from '../api/client'
+import { describeError } from '../api/errors'
+import { Header } from '../shell/Header'
+import { clock } from '../lib/format'
 
 export function Home() {
-  const qc = useQueryClient()
-  const navigate = useNavigate()
-  const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.listSpaces })
-  const [title, setTitle] = useState('')
-  const [confirmReset, setConfirmReset] = useState(false)
-  const create = useMutation({
-    mutationFn: () => api.createSpace(title.trim() || 'Untitled space'),
-    onSuccess: (s) => navigate(`/s/${s.id}`),
-  })
-
+  const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces })
   return (
-    <div className="home">
-      <div className="home-card">
-        <div className="home-head">
-          <span className="brand">Conjury</span>
-          <DemoBadge />
-        </div>
-        <h1 className="home-title">Spaces</h1>
-        <p className="muted">
-          A space is one canvas of <strong>nodes</strong>. Each node holds widgets (endpoints, notes, screenshots,
-          tables, decisions) and its own AI chat. Nodes connect through <strong>reasons</strong>: one widget here relates
-          to one widget there, and why.
-        </p>
-        <ul className="space-list">
-          {spaces.data?.map((s) => (
-            <li key={s.id}>
-              <Link to={`/s/${s.id}`} className="space-card">
-                <span className="space-card-title">{s.title}</span>
-                {s.description && <span className="muted small">{s.description}</span>}
-              </Link>
-            </li>
-          ))}
-        </ul>
-        <form
-          className="new-space"
-          onSubmit={(e) => {
-            e.preventDefault()
-            create.mutate()
-          }}
-        >
-          <input aria-label="New space title" placeholder="New space title" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <button type="submit" className="button primary" disabled={create.isPending}>
-            New empty space
-          </button>
-        </form>
-        {create.error && <p className="form-error">{describeError(create.error)}</p>}
-        <div className="home-note">
-          <p className="muted small">
-            Prototype: everything is stored in this browser, and the agents are scripted demos, not a model.
-          </p>
-          {confirmReset ? (
-            <div className="inline-confirm reset-confirm">
-              <span className="small">Drop your changes and reload the demo data?</span>
-              <button
-                type="button"
-                className="link-button small danger"
-                onClick={async () => {
-                  setConfirmReset(false)
-                  await api.resetDemo()
-                  await qc.resetQueries()
-                }}
-              >
-                Reset
-              </button>
-              <button type="button" className="link-button small" onClick={() => setConfirmReset(false)}>
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button type="button" className="link-button small" onClick={() => setConfirmReset(true)}>
-              Reset demo
-            </button>
+    <div className="screen">
+      <Header crumbs={[{ label: 'Conjury' }]} />
+      <main className="setup dotted">
+        <section className="panel home" aria-label="Your spaces">
+          <header className="panel-head">
+            <h1>Your spaces</h1>
+            <Link className="btn btn-primary" to="/new">
+              New space
+            </Link>
+          </header>
+          {spaces.error && <p className="error-line" role="alert">{describeError(spaces.error)}</p>}
+          {spaces.data && spaces.data.length === 0 && (
+            <p className="muted">No spaces yet. Write a brief, connect Claude Code, and it builds one around it.</p>
           )}
-        </div>
-      </div>
+          <ul className="space-list">
+            {[...(spaces.data ?? [])].reverse().map((s) => (
+              <li key={s.id}>
+                <Link to={`/spaces/${s.id}`}>
+                  <strong>{s.title}</strong>
+                  <span className="faint mono">
+                    #{s.id} · {new Date(s.created_at).toLocaleDateString('en-GB')} {clock(s.created_at)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </main>
     </div>
   )
 }

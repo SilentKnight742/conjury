@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS widgets (
     view          TEXT NOT NULL,
     title         TEXT NOT NULL,
     binding       TEXT NOT NULL,
+    config        TEXT NOT NULL DEFAULT '{}',
     created_event INTEGER NOT NULL,
     event_id      INTEGER NOT NULL
 );
@@ -188,7 +189,7 @@ CREATE INDEX IF NOT EXISTS event_nodes_node ON event_nodes (node_id, event_id);
 """
 
 # Bumped when a table changes in a way CREATE IF NOT EXISTS cannot apply.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 ABILITIES = {"view": ("view", "edit", "own"), "edit": ("edit", "own"), "own": ("own",)}
 
@@ -337,6 +338,8 @@ class Store:
         self._link_kinds: dict[str, LinkKind] = {}
         # Shapes a query skips unless it names them (the agent conversation).
         self.hidden_shapes: set[str] = set()
+        # Display names per shape key: {"one": "issue", "many": "issues"}.
+        self.shape_labels: dict[str, dict[str, str]] = {}
         # Attention rules declared by mods (see conjury.attention).
         self.attention_rules: list = []
         for mod, name, slots in CORE_SHAPES:
@@ -352,6 +355,10 @@ class Store:
         tables = self._db.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'nodes'"
         ).fetchone()[0]
+        if tables and version == 2:
+            # G2 -> G3: widgets gained a field map.
+            self._db.execute("ALTER TABLE widgets ADD COLUMN config TEXT NOT NULL DEFAULT '{}'")
+            version = SCHEMA_VERSION
         if tables and version != SCHEMA_VERSION:
             raise RuntimeError(
                 "This database was made by an older Conjury (G1). Rename it "
@@ -450,7 +457,13 @@ class Store:
 
     def shapes(self) -> list[dict]:
         rows = self._all("SELECT * FROM shapes ORDER BY mod, name, version")
-        return [self._shape(r).public() for r in rows]
+        out = []
+        for r in rows:
+            shape = self._shape(r).public()
+            if shape["key"] in self.shape_labels:
+                shape["label"] = self.shape_labels[shape["key"]]
+            out.append(shape)
+        return out
 
     def link_kinds(self) -> list[dict]:
         return [k.public() for k in sorted(self._link_kinds.values(), key=lambda k: k.key)]
@@ -1302,6 +1315,7 @@ class Store:
                 "view": op.view,
                 "title": op.title,
                 "binding": _j(binding),
+                "config": _j(_config(op.config)),
                 "created_event": run.event_id,
                 "event_id": run.event_id,
             },
@@ -1316,6 +1330,7 @@ class Store:
                 "view": op.view,
                 "title": op.title,
                 "binding": binding,
+                "config": _config(op.config),
             }
         )
 
@@ -1325,14 +1340,18 @@ class Store:
         resolved: dict[str, Any] = {"op": "update_widget", "widget": widget["id"]}
         title = widget["title"] if op.title is None else op.title
         binding = json.loads(widget["binding"])
+        config = json.loads(widget["config"])
         if op.title is not None:
             resolved["title"] = op.title
+        if op.config is not None:
+            config = _config(op.config)
+            resolved["config"] = config
         if op.binding is not None:
             binding = self._binding(run, op.binding)
             resolved["binding"] = binding
         self._x(
-            "UPDATE widgets SET title = ?, binding = ?, event_id = ? WHERE id = ?",
-            (title, _j(binding), run.event_id, widget["id"]),
+            "UPDATE widgets SET title = ?, binding = ?, config = ?, event_id = ? WHERE id = ?",
+            (title, _j(binding), _j(config), run.event_id, widget["id"]),
         )
         run.touched.add(widget["node_id"])
         run.resolved.append(resolved)
@@ -1667,8 +1686,13 @@ def _widget(r) -> dict:
         "view": r["view"],
         "title": r["title"],
         "binding": json.loads(r["binding"]),
+        "config": json.loads(r["config"]),
         "event_id": r["event_id"],
     }
+
+
+def _config(config: O.WidgetConfig | None) -> dict:
+    return config.model_dump(exclude_none=True) if config else {}
 
 
 def _event(r) -> dict:
