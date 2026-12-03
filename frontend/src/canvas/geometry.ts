@@ -62,3 +62,19 @@ export function previewRect(card: Rect, canvas: { w: number; h: number }): Rect 
   const y = Math.max(INSET, Math.min(canvas.h - INSET - h, card.y + card.h / 2 - h / 2))
   return { x, y, w, h }
 }
+
+/** The edge zone, in px from the canvas's visible edge, where a drag pans. */
+export const EDGE = 96
+const PAN_MIN = 3
+const PAN_MAX = 48
+
+/**
+ * Pan speed in px per frame for a pointer `d` px inside an edge (negative
+ * when past it): none outside the zone, then rising with the square of the
+ * depth, so the edge itself pans fast and the zone's rim barely moves.
+ */
+export function edgeSpeed(d: number): number {
+  if (d >= EDGE) return 0
+  const t = Math.min(1, (EDGE - d) / EDGE)
+  return Math.round(PAN_MIN + (PAN_MAX - PAN_MIN) * t * t)
+}

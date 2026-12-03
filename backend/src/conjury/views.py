@@ -4,6 +4,7 @@ for the header pill, a record's history, and the live event stream.
 All of them read through the same permission checks as the kernel's reads.
 """
 
+import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
@@ -183,6 +184,31 @@ def canvas(store: Store, desk: Desk, actor: str, node_id: int) -> dict:
     }
 
 
+def _summary(store: Store, space_id: int) -> dict | None:
+    """The space in a few lines, for the top bar: the `lines` cell of the
+    first record in the root node that has one (the repository record in the
+    contributor mod), with its provenance."""
+    row = store._one(
+        """SELECT c.value, c.source, c.tainted, c.mark FROM records r
+           JOIN cells c ON c.record_id = r.id AND c.slot = 'lines'
+           JOIN shapes s ON s.id = r.shape_id
+           WHERE r.space_id = ? AND r.node_id = ? AND s.mod <> 'core'
+           ORDER BY r.id LIMIT 1""",
+        (space_id, space_id),
+    )
+    if not row:
+        return None
+    text = json.loads(row["value"])
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return {
+        "text": text,
+        "source": row["source"],
+        "tainted": bool(row["tainted"]),
+        "mark": row["mark"],
+    }
+
+
 def status(store: Store, desk: Desk, connections: Connections, actor: str, space_id: int) -> dict:
     """What the header pill and the build pill need."""
     space = store.space(actor, space_id)
@@ -210,6 +236,7 @@ def status(store: Store, desk: Desk, connections: Connections, actor: str, space
     return {
         "space": space["space"],
         "brief": brief,
+        "summary": _summary(store, space_id),
         "agent": connections.presence(space_id),
         "connections": len(connections.list(actor, space_id)),
         "now": store._clock(),

@@ -216,6 +216,7 @@ export function RootChat({ space, status, nodes }: { space: number; status: Spac
       height={show ? 420 : 520}
       at={{ left: show ? 700 : 40, bottom: 20 }}
       minimised={!show || show.status !== 'proposed'}
+      reveal={show?.status === 'proposed' ? `addition:${show.id}` : undefined}
     >
       <div className={`root-chat${show ? ' has-addition' : ''}`}>
         <Chat space={space} node={space} title={status.space.title} connected={status.agent.connected} scope="the agent here sees the whole space" head={false} />

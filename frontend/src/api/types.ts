@@ -162,6 +162,8 @@ export interface Presence {
 export interface SpaceStatus {
   space: NodeRow
   brief: { text?: string; repo?: string }
+  /** The space in a few lines (the root record's `lines`), for the top bar. */
+  summary?: { text: string; source: string | null; tainted: boolean; mark: Mark } | null
   agent: Presence
   connections: number
   now: number

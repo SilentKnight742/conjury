@@ -137,7 +137,7 @@ function SpaceCanvas({ space, status, questions, pill }: { space: number; status
   const done = !building && open.length === 0
   return (
     <div className="screen">
-      <Header crumbs={[{ label: status.space.title }]} repo={status.brief.repo} pill={pill} />
+      <Header crumbs={[{ label: status.space.title }]} repo={status.brief.repo} pill={pill} summary={status.summary} />
       <main className="canvas-page">
         {canvas.data && (
           <Board
@@ -167,7 +167,7 @@ function SpaceCanvas({ space, status, questions, pill }: { space: number; status
           />
         )}
         {open.length > 0 && status.agent.connected && <NeedsYou space={space} questions={open} />}
-        <Activity space={space} status={status} titles={titles} rootDone={(canvas.data?.widgets.length ?? 0) > 0} minimised={done} />
+        <Activity space={space} status={status} titles={titles} rootDone={!!status.summary || (canvas.data?.widgets.length ?? 0) > 0} minimised={done} />
         <RootChat space={space} status={status} nodes={canvas.data?.children.length ?? 0} />
         <DeleteRequests space={space} />
         <div className="toasts">

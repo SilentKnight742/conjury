@@ -108,6 +108,23 @@ def test_status(agent):
     assert (st["outline"]["nodes"], st["outline"]["built"]) == (2, 1)
     assert st["outline"]["waiting"] == []  # My issue is deferred
     assert st["last_agent_write"] is not None
+    assert st["summary"] is None
+
+
+def test_status_summary_is_the_root_records_lines(agent):
+    root = {"title": "lumen", "root": True, "reason": "What it is."}
+    agent.approve(agent.outline([root, GS])["id"])
+    agent.call(
+        "create_record",
+        node=agent.space.id,
+        shape="contrib.repository",
+        cells={"name": "lumen", "lines": "An embedded database.\nAbout 180 open issues."},
+        source="github:lumen-db/lumen/README.md",
+    )
+    st = views.status(agent.store, agent.desk, agent.connections, agent.user, agent.space.id)
+    assert st["summary"]["text"] == "An embedded database.\nAbout 180 open issues."
+    assert st["summary"]["source"] == "github:lumen-db/lumen/README.md"
+    assert st["summary"]["tainted"] is True
 
 
 def test_record_history(agent):

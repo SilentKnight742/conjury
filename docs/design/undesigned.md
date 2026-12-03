@@ -77,6 +77,12 @@ No "Replay build", no counts ticking up and no "Built by Claude Code in 3 min
 37 s" line (cut for time). A quiet card shows its counts while the build runs
 ("5 issues") and its title only once it is done.
 
+### The space's summary is the top bar's subtitle (screens 04-06)
+There is no root card "lumen, in three lines" on the canvas. The space's
+summary (the `lines` of the repository record in the root node) is the top
+bar's subtitle instead, on one line under the breadcrumb, with its source
+and mark; the full text is in its tooltip. The canvas is left to the nodes.
+
 ### Activity: Conjury's rows are made in the browser
 Attention is computed when it is read, not stored as events. The Cj rows in
 Activity ("Raised watch on Candidate issues") are made in the browser when a

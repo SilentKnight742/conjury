@@ -53,6 +53,7 @@ export function RecordWindow({ id, nodeTitle, onClose }: { id: number; nodeTitle
       width={620}
       height={720}
       at={{ right: 40, top: 80 }}
+      reveal={id}
       onClose={onClose}
     >
       {hist.isLoading && <p className="faint pad">Loading…</p>}

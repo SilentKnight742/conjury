@@ -265,7 +265,8 @@ class Run:
 
     async def build(self):
         self.nodes["lumen"] = self.space
-        repo = await self.record(
+        # The root's repository record: its lines are the top bar's subtitle.
+        await self.record(
             "lumen",
             "contrib.repository",
             {
@@ -277,19 +278,8 @@ class Run:
             },
             f"{REPO}/README.md",
         )
-        await self.widget(
-            "lumen",
-            "card",
-            "lumen, in three lines",
-            {"records": [repo]},
-            {"body": "lines"},
-            x=20,
-            y=60,
-            w=420,
-            h=200,
-        )
 
-        await self.build_node("Getting started", 20, 330)
+        await self.build_node("Getting started", 20, 120)
         for i, (title, kind, detail, important) in enumerate(
             [
                 (
@@ -333,7 +323,7 @@ class Run:
             w=460,
         )
 
-        await self.build_node("Python bindings", 360, 300)
+        await self.build_node("Python bindings", 360, 100)
         files = [
             (
                 "bindings/python/src/cursor.rs",
@@ -402,7 +392,7 @@ class Run:
             w=520,
         )
 
-        await self.build_node("Candidate issues", 700, 330)
+        await self.build_node("Candidate issues", 700, 120)
         self.reached("disconnected")
         await self.act(
             "Candidate issues",
@@ -517,7 +507,7 @@ class Run:
         self.reached("no_agent")
 
     async def my_issue(self):
-        await self.build_node("My issue", 1040, 300)
+        await self.build_node("My issue", 1040, 100)
         await self.call(
             "set_cell", record=self.issue_ids[431], slot="picked", value=True, source="self"
         )
@@ -850,8 +840,8 @@ class Run:
             "Plan steps done",
             {"query": {"node": self.nodes["My issue"], "shape": "contrib.plan_step"}},
             {"done": "done"},
-            x=460,
-            y=60,
+            x=20,
+            y=300,
             w=240,
             h=120,
         )
@@ -906,7 +896,7 @@ class Run:
         self.desk.approve(self.user, out["outline"]["id"], [], {})
         await self.call("wait_for_user", timeout_s=1)
         self.outline_items["Node bindings"] = out["outline"]["items"][0]["id"]
-        await self.build_node("Node bindings", 380, 500)
+        await self.build_node("Node bindings", 360, 320)
         await self.act("lumen", "Created node Node bindings")
         self.reached("more_approved")
 

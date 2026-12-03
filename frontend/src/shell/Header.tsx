@@ -2,22 +2,27 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Pill } from '../live/pill'
-import { today } from '../lib/format'
+import { fromLine, markText, today } from '../lib/format'
+import type { SpaceStatus } from '../api/types'
 
 export function Header({
   crumbs,
   repo,
   center,
   pill,
+  summary,
 }: {
   crumbs: { label: string; to?: string }[]
   repo?: string | null
   center?: ReactNode
   pill?: Pill | null
+  /** The space's summary lines, shown under the breadcrumb as one line. */
+  summary?: SpaceStatus['summary']
 }) {
   const repoName = repo?.replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '')
   return (
     <header className="topbar">
+      <div className="topbar-title">
       <nav aria-label="Breadcrumb" className="crumbs">
         <Link to="/" className="brand" aria-label="All spaces" />
         {crumbs.map((c, i) => (
@@ -33,6 +38,8 @@ export function Header({
           </span>
         )}
       </nav>
+      {summary && <Subtitle summary={summary} />}
+      </div>
       {center && <div className="topbar-center">{center}</div>}
       <div className="topbar-right">
         {pill && (
@@ -44,6 +51,17 @@ export function Header({
         <span className="date">{today()}</span>
       </div>
     </header>
+  )
+}
+
+function Subtitle({ summary }: { summary: NonNullable<SpaceStatus['summary']> }) {
+  const lines = summary.text.split('\n').map((l) => l.trim()).filter(Boolean)
+  const from = [fromLine([summary.source]), markText(summary.tainted ? 'outside' : summary.mark)].filter(Boolean).join(' · ')
+  return (
+    <p className="topbar-sub" title={lines.join('\n') + (from ? `\n${from}` : '')}>
+      {lines.join(' · ')}
+      {from && <span className="faint"> · {from}</span>}
+    </p>
   )
 }
 

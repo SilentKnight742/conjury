@@ -12,73 +12,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
-import type { Canvas, ChildCard, Count, Ghost, Widget } from '../api/types'
+import type { Canvas, Count } from '../api/types'
 import { Chat } from '../chat/Chat'
 import { countLabel, fromLine, mergeCounts, sortSignals } from '../lib/format'
 import { CloseIcon, Glyph } from '../ui/bits'
 import { SafeText } from '../ui/SafeText'
 import { WidgetView } from '../widgets/WidgetView'
 import { DotCanvas, type Ripple } from './DotCanvas'
-import { GRID, NODE_W, cardHeight, freeSpot, previewRect, snap, type Rect } from './geometry'
-
-type Item =
-  | { kind: 'node'; key: string; rect: Rect; node: ChildCard }
-  | { kind: 'ghost'; key: string; rect: Rect; ghost: Ghost }
-  | { kind: 'widget'; key: string; rect: Rect; widget: Widget }
-
-function layout(
-  canvas: Canvas,
-  moved: Map<string, { x: number; y: number }>,
-  building: boolean,
-  width: number,
-): Item[] {
-  const items: Item[] = []
-  const rects: Rect[] = []
-  const place = (key: string, want: Rect, fixed: boolean) => {
-    const m = moved.get(key)
-    const rect = m ? { ...want, ...m } : fixed ? want : freeSpot(want, rects)
-    rects.push(rect)
-    return rect
-  }
-  for (const w of canvas.widgets) {
-    const p = w.placement
-    items.push({
-      kind: 'widget',
-      key: `widget:${w.id}`,
-      widget: w,
-      rect: place(`widget:${w.id}`, { x: p?.x ?? 20, y: p?.y ?? 60, w: p?.w ?? 380, h: p?.h ?? 300 }, !!p),
-    })
-  }
-  for (const n of canvas.children) {
-    const signals = Math.min(2, n.signals.length)
-    const h = cardHeight(signals, building && n.counts.length > 0)
-    const p = n.placement
-    items.push({
-      kind: 'node',
-      key: `node:${n.id}`,
-      node: n,
-      rect: place(`node:${n.id}`, { x: p?.x ?? 20, y: p?.y ?? 420, w: NODE_W, h }, !!p),
-    })
-  }
-  // Dashed cards go to the right of the node cards, in their row.
-  const cards = items.filter((i) => i.kind === 'node').map((i) => i.rect)
-  let right = cards.length ? Math.max(...cards.map((r) => r.x + r.w)) + 40 : 20
-  let rowY = cards.length ? Math.min(...cards.map((r) => r.y)) : 300
-  if (right + NODE_W > width - 20) {
-    // No room in the row: start a new one under everything.
-    right = 20
-    rowY = Math.max(300, ...rects.map((r) => r.y + r.h)) + 40
-  }
-  for (const g of canvas.ghosts) {
-    items.push({
-      kind: 'ghost',
-      key: `ghost:${g.item}`,
-      ghost: g,
-      rect: place(`ghost:${g.item}`, { x: right, y: rowY, w: NODE_W, h: 84 }, false),
-    })
-  }
-  return items
-}
+import { GRID, edgeSpeed, freeSpot, previewRect, snap, type Rect } from './geometry'
+import { layout, type Item } from './layout'
 
 function Facts({ counts }: { counts: Count[] }) {
   return (
@@ -231,6 +173,21 @@ function NodeCard({
   )
 }
 
+interface DragState {
+  key: string
+  /** Where the pointer went down, and where it is now (client px). */
+  x: number
+  y: number
+  cx: number
+  cy: number
+  /** The canvas's scroll when the drag began. */
+  sx: number
+  sy: number
+  rect: Rect
+  moved: boolean
+  frame: number
+}
+
 export function Board({
   space,
   canvas,
@@ -263,8 +220,9 @@ export function Board({
   const [openId, setOpenId] = useState<number | null>(null)
   const [moved, setMoved] = useState(new Map<string, { x: number; y: number }>())
   const [drag, setDrag] = useState<{ key: string; rect: Rect; foot: Rect } | null>(null)
-  const dragStart = useRef<{ key: string; x: number; y: number; rect: Rect; moved: boolean } | null>(null)
+  const dragStart = useRef<DragState | null>(null)
   const suppressClick = useRef(false)
+  const [heights, setHeights] = useState(new Map<string, number>())
 
   useLayoutEffect(() => {
     const el = box.current
@@ -290,7 +248,33 @@ export function Board({
     return () => window.removeEventListener('keydown', onKey)
   }, [openId])
 
-  const items = useMemo(() => layout(canvas, moved, building, size.w), [canvas, moved, building, size.w])
+  const items = useMemo(
+    () => layout(canvas, moved, building, size.w, heights),
+    [canvas, moved, building, size.w, heights],
+  )
+
+  // Widgets grow with their records: measure them, so their real height is
+  // taken space for snapping and collisions.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const measure = (targets: Element[]) =>
+      setHeights((prev) => {
+        let next = prev
+        for (const t of targets) {
+          const key = (t as HTMLElement).dataset.key
+          const h = Math.ceil((t as HTMLElement).offsetHeight)
+          if (!key || !h || prev.get(key) === h) continue
+          if (next === prev) next = new Map(prev)
+          next.set(key, h)
+        }
+        return next
+      })
+    const slots = [...el.querySelectorAll('.widget-slot[data-key]')]
+    const ro = new ResizeObserver((entries) => measure(entries.map((e) => e.target)))
+    slots.forEach((t) => ro.observe(t))
+    return () => ro.disconnect()
+  }, [canvas.widgets])
   const save = useMutation({
     mutationFn: ({ target, x, y }: { target: { type: string; id: number }; x: number; y: number }) =>
       api.place(canvas.node.id, target, x, y),
@@ -303,31 +287,76 @@ export function Board({
     if (type === 'node' || type === 'widget') save.mutate({ target: { type, id: Number(id) }, x: rect.x, y: rect.y })
   }
 
-  const others = (key: string) => items.filter((i) => i.key !== key).map((i) => i.rect)
-  const contentW = Math.max(size.w, ...items.map((i) => i.rect.x + i.rect.w + 40))
-  const contentH = Math.max(size.h, ...items.map((i) => i.rect.y + i.rect.h + 40))
+  // The canvas reaches past whatever is on it, and past a dragged card, so
+  // dragging into the right or bottom edge keeps panning.
+  const extent = drag ? [...items.map((i) => i.rect), { ...drag.rect, w: drag.rect.w + size.w / 2, h: drag.rect.h + size.h / 2 }] : items.map((i) => i.rect)
+  const contentW = Math.max(size.w, ...extent.map((r) => r.x + r.w + 40))
+  const contentH = Math.max(size.h, ...extent.map((r) => r.y + r.h + 40))
 
   const dragHandlers = (item: Item) => ({
     onPointerDown: (e: React.PointerEvent) => {
-      if (openId !== null || e.button !== 0) return
-      dragStart.current = { key: item.key, x: e.clientX, y: e.clientY, rect: item.rect, moved: false }
-      const onMove = (ev: PointerEvent) => {
-        const d = dragStart.current
-        if (!d) return
-        const dx = ev.clientX - d.x
-        const dy = ev.clientY - d.y
-        if (!d.moved && Math.abs(dx) + Math.abs(dy) < 5) return
-        d.moved = true
+      const el = box.current
+      if (openId !== null || e.button !== 0 || !el) return
+      const others = items.filter((i) => i.key !== item.key).map((i) => i.rect)
+      const d: DragState = {
+        key: item.key,
+        x: e.clientX,
+        y: e.clientY,
+        cx: e.clientX,
+        cy: e.clientY,
+        sx: el.scrollLeft,
+        sy: el.scrollTop,
+        rect: item.rect,
+        moved: false,
+        frame: 0,
+      }
+      dragStart.current = d
+      // Where the card is now: the pointer's move plus how far the canvas panned.
+      const track = () => {
+        const dx = d.cx - d.x + el.scrollLeft - d.sx
+        const dy = d.cy - d.y + el.scrollTop - d.sy
+        if (!d.moved && Math.abs(d.cx - d.x) + Math.abs(d.cy - d.y) < 5) return
+        if (!d.moved) {
+          d.moved = true
+          document.body.classList.add('is-dragging-card')
+          window.getSelection()?.removeAllRanges()
+          last = performance.now()
+          d.frame = requestAnimationFrame(pan)
+        }
         const rect = { ...d.rect, x: Math.max(0, d.rect.x + dx), y: Math.max(0, d.rect.y + dy) }
-        setDrag({ key: d.key, rect, foot: freeSpot({ ...rect, x: snap(rect.x), y: snap(rect.y) }, others(d.key)) })
+        setDrag({ key: d.key, rect, foot: freeSpot({ ...rect, x: snap(rect.x), y: snap(rect.y) }, others) })
+      }
+      // Near an edge the canvas pans, faster the deeper the pointer is in the edge zone.
+      // Speeds are per 60 Hz frame; scaled by the real frame time so a slow
+      // or throttled frame rate pans just as far.
+      let last = performance.now()
+      const pan = (now: number) => {
+        const k = Math.min(100, Math.max(0, now - last)) / (1000 / 60)
+        last = now
+        const box = el.getBoundingClientRect()
+        const vx = (edgeSpeed(box.right - d.cx) - edgeSpeed(d.cx - box.left)) * k
+        const vy = (edgeSpeed(box.bottom - d.cy) - edgeSpeed(d.cy - box.top)) * k
+        if (vx || vy) {
+          el.scrollLeft += Math.round(vx)
+          el.scrollTop += Math.round(vy)
+          track()
+        }
+        d.frame = requestAnimationFrame(pan)
+      }
+      const onMove = (ev: PointerEvent) => {
+        d.cx = ev.clientX
+        d.cy = ev.clientY
+        track()
       }
       const onUp = () => {
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
-        const d = dragStart.current
+        window.removeEventListener('pointercancel', onUp)
+        cancelAnimationFrame(d.frame)
+        document.body.classList.remove('is-dragging-card')
         dragStart.current = null
         setDrag((current) => {
-          if (d?.moved && current) {
+          if (d.moved && current) {
             suppressClick.current = true
             persist(current.key, current.foot)
           }
@@ -336,6 +365,7 @@ export function Board({
       }
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onUp)
     },
   })
 
@@ -352,7 +382,14 @@ export function Board({
 
   const visible = { w: size.w, h: size.h }
   return (
-    <div className={`board${openId !== null ? ' has-preview' : ''}`} ref={box}>
+    <div
+      className={`board${openId !== null ? ' has-preview' : ''}`}
+      ref={box}
+      onContextMenu={(e) => {
+        // The canvas has no browser menu; text fields keep theirs (paste).
+        if (!(e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) e.preventDefault()
+      }}
+    >
       <div className="board-inner" style={{ width: contentW, height: contentH }}>
         <DotCanvas width={contentW} height={contentH} foot={drag?.foot ?? null} ripples={ripples} dim={openId !== null} />
         <div className={`board-overlay${openId !== null ? ' is-dim' : ''}`}>{overlay}</div>
@@ -417,6 +454,7 @@ export function Board({
           return (
             <div
               key={item.key}
+              data-key={item.key}
               className={`widget-slot${dragged ? ' is-dragging' : ''}${openId !== null ? ' is-dim' : ''}${fresh.has(item.widget.id) ? ' is-new' : ''}`}
               style={{ left: base.x, top: base.y, width: base.w }}
             >

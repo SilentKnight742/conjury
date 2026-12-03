@@ -2,6 +2,8 @@
  * A floating window: drag it by its header, minimise it to a pill, close it
  * if it can be closed. The last one touched is on top. Its place and
  * minimised state are remembered per window in this browser (guarded).
+ * Opening something in a window (a new `reveal` value) restores it if it was
+ * minimised and brings it to the front.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CloseIcon } from '../ui/bits'
@@ -13,6 +15,21 @@ interface Place {
 }
 
 let zTop = 14
+const nextZ = () => ++zTop
+
+/** The window's place when its pill at `pill` opens: it keeps its foot. */
+function restored(pill: { left: number; top: number }, width: number, height: number | undefined): Place {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const h = Math.min(height ?? 400, vh - 76)
+  const lower = pill.top > vh / 2
+  const right = pill.left > vw / 2
+  return {
+    left: right ? pill.left + 260 - Math.min(width, vw - 16) : pill.left,
+    top: lower ? pill.top + 44 - h : pill.top,
+    min: false,
+  }
+}
 
 function load(key: string): Place | null {
   try {
@@ -42,6 +59,7 @@ export function FloatingWindow({
   height,
   at,
   minimised = false,
+  reveal,
   onClose,
   children,
 }: {
@@ -57,12 +75,14 @@ export function FloatingWindow({
   /** Default position: from the viewport's right/bottom edges when negative. */
   at: { left?: number; right?: number; top?: number; bottom?: number }
   minimised?: boolean
+  /** What the window shows (a record id): when it changes, the window opens and comes to the front. */
+  reveal?: string | number
   onClose?: () => void
   children: ReactNode
 }) {
   const initial = (): Place => {
     const saved = load(storeKey)
-    if (saved) return saved
+    if (saved) return reveal !== undefined && saved.min ? restored(saved, width, height) : saved
     const vw = window.innerWidth
     const vh = window.innerHeight
     const h = height ?? 400
@@ -73,7 +93,16 @@ export function FloatingWindow({
     }
   }
   const [place, setPlace] = useState<Place>(initial)
-  const [z, setZ] = useState(() => ++zTop)
+  const [z, setZ] = useState(nextZ)
+  const [shownFor, setShownFor] = useState(reveal)
+  if (reveal !== shownFor) {
+    // Something new was opened in this window: show it, on top.
+    setShownFor(reveal)
+    if (reveal !== undefined) {
+      setZ(nextZ())
+      if (place.min) setPlace(restored(place, width, height))
+    }
+  }
   const drag = useRef<{ x: number; y: number; start: Place } | null>(null)
   const [, force] = useState(0)
 
@@ -94,7 +123,7 @@ export function FloatingWindow({
     setPlace(p)
     save(storeKey, p)
   }
-  const raise = () => setZ(++zTop)
+  const raise = () => setZ(nextZ())
   // A pill wider than planned (a long title) is pulled back inside the window.
   const pillRef = useRef<HTMLButtonElement>(null)
   const [pillShift, setPillShift] = useState(0)
@@ -114,14 +143,8 @@ export function FloatingWindow({
         style={{ left: shown.left - pillShift, top: shown.top, zIndex: z }}
         onClick={() => {
           // A pill in the lower half opens upwards, so the window keeps its foot.
-          const h = Math.min(height ?? 400, vh - 76)
-          const lower = shown.top > vh / 2
-          const right = shown.left > vw / 2
-          update({
-            left: right ? shown.left + 260 - Math.min(width, vw - 16) : shown.left,
-            top: lower ? shown.top + 44 - h : shown.top,
-            min: false,
-          })
+          update(restored(shown, width, height))
+          raise()
         }}
         aria-label={`Open ${title}`}
       >
