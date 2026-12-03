@@ -29,6 +29,9 @@ class Rule:
     severity: Severity
     label: str
     value: Any = None
+    # Optional templates: the line under the label, and a quoted line.
+    detail: str | None = None
+    quote: str | None = None
     description: str = field(default="", compare=False)
 
     def matches(self, cells: dict[str, Any], now_ms: int) -> bool:
@@ -73,7 +76,7 @@ def _label(template: str, cells: dict[str, dict]) -> tuple[str, bool]:
         if c is None or c["value"] is None:
             return "?"
         tainted = tainted or c["tainted"]
-        return str(c["value"])[:120]
+        return str(c["value"])[:300]
 
     return _FIELD.sub(fill, template), tainted
 
@@ -92,17 +95,43 @@ def _signals(store: Store, node_id: int, now_ms: int) -> list[dict]:
             if rule.shape != record["shape"] or not rule.matches(values, now_ms):
                 continue
             label, tainted = _label(rule.label, cells)
-            out.append(
-                {
-                    "rule": rule.id,
-                    "severity": rule.severity,
-                    "label": label,
-                    "record": record["id"],
-                    "tainted": tainted,
-                }
-            )
+            signal = {
+                "rule": rule.id,
+                "severity": rule.severity,
+                "label": label,
+                "record": record["id"],
+                "tainted": tainted,
+            }
+            for part in ("detail", "quote"):
+                template = getattr(rule, part)
+                if template:
+                    text, t = _label(template, cells)
+                    signal[part] = text
+                    signal["tainted"] = signal["tainted"] or t
+            sources = sorted({c["source"] for c in cells.values() if c.get("source")})
+            signal["sources"] = [s for s in sources if s != "self"]
+            out.append(signal)
     out.sort(key=lambda s: SEVERITIES.index(s["severity"]))
     return out
+
+
+def subtree_signals(store: Store, actor: str, node_id: int) -> list[dict]:
+    """Every signal in a node and its visible descendants, most severe first
+    (what a card shows: attention rolls up)."""
+    now = store._clock()
+    out = []
+    for nid in store._subtree(node_id):
+        if store.can(actor, "view", nid):
+            out += [{**s, "node": nid} for s in _signals(store, nid, now)]
+    out.sort(key=lambda s: SEVERITIES.index(s["severity"]))
+    return out
+
+
+def record_signals(store: Store, record_id: int) -> list[dict]:
+    row = store._one("SELECT node_id FROM records WHERE id = ?", (record_id,))
+    if row is None:
+        return []
+    return [s for s in _signals(store, row["node_id"], store._clock()) if s["record"] == record_id]
 
 
 def _top(counts: dict[str, int]) -> str | None:

@@ -620,7 +620,8 @@ class Desk:
             if r["shape"] in S.RESERVED_SHAPES:
                 raise DeskError("delete.target", "conversation records are not deleted")
             title = _values(r).get("title")
-            return f"{r['shape']} record {target_id}" + (f" '{title}'" if title else "")
+            label = self.store.shape_labels.get(r["shape"], {}).get("one", r["shape"])
+            return f"{label} {target_id}" + (f" '{title}'" if title else "")
         row = self.store._one(
             "SELECT kind FROM links WHERE id = ? AND space_id = ?", (target_id, space_id)
         )

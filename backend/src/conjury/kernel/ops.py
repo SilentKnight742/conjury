@@ -183,6 +183,22 @@ class Binding(_Op):
         return self
 
 
+class WidgetConfig(_Op):
+    """Which slot fills which part of a view. A slot left out falls back to
+    the slot-name conventions (title/path/name, reason/detail/summary, done,
+    kind, code, hot_line); mods set this map explicitly."""
+
+    main: SlotName | None = None  # the row's or card's main line
+    sub: SlotName | None = None  # the line under it
+    meta: SlotName | None = None  # a small mono line above (e.g. "#431 · open")
+    body: SlotName | None = None  # longer text (a card's bullets: one per line)
+    done: SlotName | None = None  # checklist tick (boolean)
+    badge: SlotName | None = None  # a small tag (map: file kind; list: state)
+    code: SlotName | None = None  # a code excerpt (record window)
+    hot_line: SlotName | None = None  # the excerpt line that matters
+    quote: SlotName | None = None  # a quoted outside line (card)
+
+
 class CreateWidget(_Op):
     op: Literal["create_widget"]
     ref: NewRef | None = None
@@ -190,6 +206,7 @@ class CreateWidget(_Op):
     view: View
     title: Title
     binding: Binding
+    config: WidgetConfig | None = None
 
 
 class UpdateWidget(_Op):
@@ -197,6 +214,7 @@ class UpdateWidget(_Op):
     widget: IdOrRef
     title: Title | None = None
     binding: Binding | None = None
+    config: WidgetConfig | None = None
 
 
 class DeleteWidget(_Op):

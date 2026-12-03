@@ -133,3 +133,4 @@ def register(store: Store):
         )
     )
     store.hidden_shapes |= RESERVED_SHAPES
+    store.shape_labels.setdefault("core.note", {"one": "note", "many": "notes"})

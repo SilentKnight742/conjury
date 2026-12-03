@@ -15,11 +15,12 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from . import views
 from .agent import AgentOffline, DeskError, Unauthorised
 from .attention import node_attention
 from .blocks import register_blocks
@@ -72,7 +73,7 @@ class CellValue(_Body):
 
 
 class IntEndpoint(_Body):
-    type: str = Field(pattern=r"^(node|record|cell)$")
+    type: str = Field(pattern=r"^(node|record|cell|widget)$")
     id: O.Id
     slot: O.SlotName | None = None
 
@@ -528,6 +529,37 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     @app.post("/api/spaces/{space_id}/query")
     def query(space_id: Id, body: O.QuerySpec, who: Actor):
         return run_query(store, who, space_id, body)
+
+    # ---------- the live UI (G3) ----------
+
+    @app.get("/api/nodes/{node_id}/canvas")
+    def node_canvas(node_id: Id, who: Actor):
+        return views.canvas(store, desk, who, node_id)
+
+    @app.get("/api/spaces/{space_id}/status")
+    def space_status(space_id: Id, who: Actor):
+        return views.status(store, desk, connections, who, space_id)
+
+    @app.get("/api/records/{record_id}/history")
+    def record_history(record_id: Id, who: Actor):
+        return views.record_history(store, who, record_id)
+
+    @app.get("/api/spaces/{space_id}/stream")
+    def space_stream(
+        space_id: Id,
+        who: Actor,
+        after: Annotated[int, Query(ge=0, le=O.MAX_ID)] = 0,
+        timeout: Annotated[int, Query(ge=1, le=3600)] = 3600,
+        last_event_id: Annotated[str | None, Header(max_length=20)] = None,
+    ):
+        store.space(who, space_id)  # 404 unless visible
+        if last_event_id and last_event_id.isdigit():
+            after = max(after, int(last_event_id))
+        return StreamingResponse(
+            views.stream(store, connections, space_id, after, timeout),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.get("/api/nodes/{node_id}/attention")
     def attention(node_id: Id, who: Actor):

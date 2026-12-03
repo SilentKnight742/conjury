@@ -1,271 +1,299 @@
-/*
- * The v2 data shapes. The prototype's mock API returns exactly these; N1's
- * FastAPI backend implements the same shapes (snake_case on purpose).
- */
+/** The shapes the Conjury API returns (backend: conjury.api and conjury.views). */
 
-export type Id = number
+export type Mark = 'outside' | 'derived' | 'agent' | null
+export type Severity = 'act_now' | 'needs_you' | 'watch' | 'changed'
 
-// ---------- widget types (data-defined) ----------
-
-export type PrimitiveType =
-  | 'text' // Markdown
-  | 'number'
-  | 'date' // YYYY-MM-DD, or '' when unset
-  | 'bool'
-  | 'enum'
-  | 'url'
-  | 'file' // an image or a document
-  | 'ref' // another widget or world
-  | 'code'
-  | 'list' // rows of typed fields, shown stacked
-  | 'table' // rows of typed fields, shown as a grid
-
-export interface FieldDef {
-  key: string
-  label: string
-  type: PrimitiveType
-  required?: boolean
-  /** enum: the allowed values. */
-  options?: string[]
-  /** code: the language, for display. */
-  language?: string
-  /** ref: what it may point to. */
-  ref_kind?: 'widget' | 'world'
-  /** list / table: the fields of one row (primitives only, no nesting). */
-  fields?: FieldDef[]
-}
-
-export type ViewTemplate = 'card' | 'table' | 'list' | 'checklist' | 'embed' | 'image'
-
-export interface ViewOptions {
-  /** The field shown as the widget's title (also its name in reasons). */
-  title?: string
-  /** table: a list field whose rows' `name` label the item columns, in order. */
-  columns?: string
-  /** A field whose value prefixes the title in names (`GET /pet`). */
-  title_prefix?: string
-  /** A text field shown right under the title, without a label. */
-  lead?: string
-  /** An enum field shown as a coloured badge next to the title. */
-  badge?: string
-  /** table / list / checklist: the list or table field that holds the rows. */
-  items?: string
-  /** checklist: the bool field of a row that is ticked. */
-  check?: string
-  /** table: a progress bar counting rows whose `by` field equals `done`. */
-  progress?: { by: string; done: string }
-}
-
-export interface WidgetType {
-  /** Stable key, e.g. `note`, `openapi_endpoint`, `decision`. */
-  name: string
-  label: string
-  description: string
-  /** Built in (ships with Conjury) or defined by a user or the AI. */
-  builtin: boolean
-  /** The space a non-builtin type belongs to (null for builtins). */
-  space_id: Id | null
-  view: ViewTemplate
-  view_options: ViewOptions
-  fields: FieldDef[]
-  /** Default size on a canvas, px. */
-  default_size: { w: number; h: number }
-}
-
-/** A file value: a stored upload (later) or a bundled asset (prototype). */
-export interface FileValue {
-  name: string
-  src: string
-  kind: 'image' | 'document'
-}
-
-export interface RefValue {
-  kind: 'widget' | 'world'
-  id: Id
-}
-
-export type FieldValue = string | number | boolean | FileValue | RefValue | null | Row[]
-export type Row = Record<string, FieldValue>
-export type WidgetData = Record<string, FieldValue>
-
-// ---------- spaces, worlds, widgets, reasons ----------
-
-export interface Space {
-  id: Id
+export interface NodeRow {
+  id: number
+  space_id: number
+  parent_id: number | null
   title: string
-  description: string
+  created_event: number
   created_at: number
 }
 
-export interface World {
-  id: Id
-  space_id: Id
-  title: string
-  summary: string
-  colour: string
+export interface Cell {
+  slot: string
+  kind: string
+  value: unknown
+  source: string | null
+  tainted: boolean
+  mark: Mark
+  event_id: number
+  updated_at: number
+}
+
+export interface Endpoint {
+  type: 'node' | 'record' | 'cell' | 'widget'
+  id: number
+  slot?: string
+}
+
+export interface LinkRow {
+  id: number
+  kind: string
+  from: Endpoint
+  to: Endpoint
+  source: string | null
+  tainted: boolean
+  mark: Mark
+}
+
+export interface Who {
+  actor: string
+  time: number
+  event: number
+}
+
+export interface Signal {
+  rule: string
+  severity: Severity
+  label: string
+  detail?: string
+  quote?: string
+  record: number
+  node?: number
+  tainted: boolean
+  sources: string[]
+}
+
+export interface RecordView {
+  id: number
+  space_id: number
+  node_id: number
+  shape: string
+  shape_ref: string
+  created_event: number
+  cells: Cell[]
+  links: LinkRow[]
+  signals?: Signal[]
+  created?: Who
+  set_by?: Record<string, Who>
+}
+
+export interface Placement {
+  id: number
+  canvas_id: number
+  target: Endpoint
   x: number
   y: number
   w: number
   h: number
-  created_at: number
+  layer: number
+  section: string | null
+}
+
+export type View = 'card' | 'list' | 'checklist' | 'map' | 'notes' | 'table' | 'metric'
+
+/** Which slot fills which part of a view (conventions fill the gaps). */
+export interface FieldMap {
+  main?: string
+  sub?: string
+  meta?: string
+  body?: string
+  done?: string
+  badge?: string
+  code?: string
+  hot_line?: string
+  quote?: string
 }
 
 export interface Widget {
-  id: Id
-  space_id: Id
-  /** null: a space-level widget (trackers), not inside any world. */
-  world_id: Id | null
-  type: string
-  data: WidgetData
-  x: number
-  y: number
-  w: number
-  h: number
-  /** The widget this one was copied from ("New world from selection"). */
-  copied_from: Id | null
-  created_at: number
-}
-
-export type Author = 'ai' | 'user'
-
-export interface Reason {
-  id: Id
-  widget_a: Id
-  widget_b: Id
-  kind: string
-  text: string
-  author: Author
-  created_at: number
-}
-
-// ---------- views (what the API returns for a screen) ----------
-
-export interface WorldSummary extends World {
-  widget_count: number
-  /** The type names of its widgets, in order, for the card preview. */
-  widget_types: string[]
-}
-
-/** Derived: exists iff at least one reason links the two worlds. */
-export interface Connection {
-  /** `${world_a}-${world_b}` with world_a < world_b. */
-  key: string
-  world_a: Id
-  world_b: Id
-  reason_count: number
-}
-
-export interface SpaceView {
-  space: Space
-  worlds: WorldSummary[]
-  connections: Connection[]
-  space_widgets: Widget[]
-  widget_types: WidgetType[]
-}
-
-/** A widget as seen from a reason: enough to name it and jump to it. */
-export interface WidgetRef {
-  id: Id
-  type: string
+  id: number
+  node_id: number
+  view: View
   title: string
-  world_id: Id | null
-  world_title: string
+  binding: { query?: Record<string, unknown>; records?: number[] }
+  config: FieldMap
+  placement: Placement | null
+  records: RecordView[]
 }
 
-export interface ReasonDetail extends Reason {
-  a: WidgetRef
-  b: WidgetRef
+export interface Count {
+  shape: string
+  n: number
+  one: string
+  many: string
+  done?: number
 }
 
-export interface ConnectionView {
-  connection: Connection
-  worlds: [World, World]
-  reasons: ReasonDetail[]
+export interface ChildCard extends NodeRow {
+  placement: Placement | null
+  signals: Signal[]
+  signal_count: number
+  counts: Count[]
+  lead: string | null
+  item: number | null
 }
 
-export interface WorldView {
-  space: Space
-  world: World
+export interface Ghost {
+  item: number
+  outline: number
+  kind: 'initial' | 'addition'
+  title: string
+  contents: string | null
+  deferred: boolean
+  state: 'approved' | 'proposed'
+}
+
+export type Rollup = Record<Severity, number>
+
+export interface Canvas {
+  node: NodeRow
+  path: { id: number; title: string }[]
+  lead: string | null
+  item: number | null
+  counts: Count[]
+  signals: Signal[]
+  rollup: Rollup
+  children: ChildCard[]
+  ghosts: Ghost[]
   widgets: Widget[]
-  /** Every reason touching a widget of this world. */
-  reasons: ReasonDetail[]
-  /** The originals of copied widgets (those that still exist). */
-  origins: WidgetRef[]
-  widget_types: WidgetType[]
+  records: (RecordView & { placement: Placement })[]
 }
 
-// ---------- chat ----------
-
-export type ChatScope = { kind: 'space'; id: Id } | { kind: 'world'; id: Id }
-
-export type MessagePart =
-  | { type: 'text'; text: string }
-  | { type: 'tool'; tool: string; summary: string; ok: boolean }
-
-export interface ChatMessage {
-  id: Id
-  role: 'user' | 'assistant'
-  parts: MessagePart[]
-  stopped: boolean
-  /** Messages a space agent sent to a world agent are marked. */
-  from_space_agent?: boolean
-  created_at: number
+export interface Presence {
+  connected: boolean
+  connection?: number
+  label?: string
+  last_seen?: number
 }
 
-export interface ChatEvents {
-  onText?: (text: string) => void
-  onTool?: (part: Extract<MessagePart, { type: 'tool' }>) => void
-  signal?: AbortSignal
+export interface SpaceStatus {
+  space: NodeRow
+  brief: { text?: string; repo?: string }
+  agent: Presence
+  connections: number
+  now: number
+  last_agent_write: number | null
+  questions: { open: number; asked: number; this_round_open: number }
+  outline: {
+    pending: number | null
+    approved: boolean
+    nodes: number
+    built: number
+    waiting: string[]
+  }
+  counts: { records: number; events: number; gaps: number }
 }
 
-/** A prompt the (scripted) agent knows how to answer, shown as a chip. */
-export interface PromptSuggestion {
-  id: string
-  label: string
+export interface Operation {
+  op: string
+  id?: number
+  mark?: Mark
+  source?: string
+  [key: string]: unknown
 }
 
-// ---------- inputs ----------
-
-export interface WorldInput {
-  title: string
-  summary?: string
-  colour?: string
-  x?: number
-  y?: number
+export interface EventRow {
+  id: number
+  space_id: number
+  time: number
+  actor: string
+  on_behalf_of: string | null
+  cause_id: number | null
+  status: 'applied' | 'refused'
+  tainted: boolean
+  operations: Operation[]
+  refusal: { index: number | null; code: string; message: string } | null
+  /** Only on streamed events: the nodes the event touched. */
+  nodes?: number[]
 }
 
-export interface WidgetInput {
-  type: string
-  data: WidgetData
-  world_id?: Id | null
-  space_id?: Id
-  x?: number
-  y?: number
-  w?: number
-  h?: number
+export interface MarkedValue {
+  value: unknown
+  mark: string
+  source?: string
 }
 
-export interface WidgetPatch {
-  data?: WidgetData
-  x?: number
-  y?: number
-  w?: number
-  h?: number
-}
-
-export interface ReasonInput {
-  widget_a: Id
-  widget_b: Id
-  kind: string
+export interface Question {
+  id: number
   text: string
-  author: Author
+  why: string | null
+  choices: string[]
+  free_text: boolean
+  round: number | null
+  answer: MarkedValue | null
 }
 
-export interface SelectionInput {
-  space_id: Id
-  reason_ids: Id[]
+export interface OutlineItem {
+  id: number
+  position: number
   title: string
-  mode: 'copy' | 'move'
-  x?: number
-  y?: number
+  root: boolean
+  parent_node: number | null
+  parent_item: number | null
+  reason: string
+  contents: string | null
+  sources: string[]
+  deferred: boolean
+  status: 'proposed' | 'approved' | 'removed'
+  note: string | null
+  node: number | null
+}
+
+export interface Outline {
+  id: number
+  created_event: number
+  kind: 'initial' | 'addition'
+  status: 'proposed' | 'approved' | 'declined' | 'superseded'
+  note: string | null
+  left_out: { title: string; reason: string }[]
+  items: OutlineItem[]
+}
+
+export interface Message {
+  id: number
+  author: string
+  time: number
+  kind: 'user' | 'reply' | 'action'
+  text: { value: string; mark: string; source?: string }
+  reply_to: number | null
+}
+
+export interface Connection {
+  id: number
+  space_id: number
+  actor: string
+  label: string
+  created_at: number
+  last_seen: number | null
+  revoked: boolean
+  connected: boolean
+}
+
+export interface NewConnection {
+  connection: Connection
+  token: string
+  url: string
+  command: string
+}
+
+export interface Shape {
+  key: string
+  version: number
+  slots: { name: string; kind: string }[]
+  label?: { one: string; many: string }
+}
+
+export interface Gap {
+  id: number
+  time: number
+  actor: string
+  asked_for: string
+  missing: 'view' | 'tool' | 'write' | 'expr' | 'connector'
+  node: number | null
+  words: string | null
+  did_instead: string | null
+  status: 'open' | 'wont_do' | 'done'
+}
+
+export interface DeleteRequest {
+  id: number
+  target_type: 'node' | 'record' | 'link'
+  target_id: number
+  summary: string | null
+  status: 'pending' | 'confirmed' | 'declined'
+  reason: MarkedValue
+  created_event: number
 }

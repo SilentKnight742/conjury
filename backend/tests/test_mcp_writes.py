@@ -115,7 +115,7 @@ def test_deletes_need_the_person(agent):
     req = agent.call(
         "request_delete", target_type="record", target_id=rid, reason="Superseded.", source="self"
     )
-    assert "record" in req["summary"] and "Stale" in req["summary"]
+    assert req["summary"] == f"note {rid} 'Stale'"
     # Declined: nothing is deleted.
     agent.desk.decline_delete(agent.user, req["request_id"])
     assert agent.store.record(agent.user, rid)
@@ -224,11 +224,19 @@ def test_no_tool_accepts_code(agent):
 
     banned = {"code", "script", "expression", "expr", "eval", "exec", "command", "program"}
 
+    slot_name = r"^[a-z][a-z0-9_]{0,39}$"
+
+    def names_a_slot(prop) -> bool:
+        # A widget's field map says which *slot* holds a code excerpt: a slot
+        # name, not code. Anything else with a banned name fails.
+        options = prop.get("anyOf", [prop]) if isinstance(prop, dict) else []
+        return all(o.get("type") == "null" or o.get("pattern") == slot_name for o in options)
+
     def keys(schema):
         if isinstance(schema, dict):
             for k, v in schema.items():
                 if k == "properties":
-                    yield from v
+                    yield from (name for name, prop in v.items() if not names_a_slot(prop))
                 yield from keys(v)
         elif isinstance(schema, list):
             for v in schema:

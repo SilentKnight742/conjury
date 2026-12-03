@@ -1,65 +1,120 @@
-/*
- * The API the screens use. P0 (this prototype) runs on the in-browser mock;
- * N1 adds an HTTP implementation of the same interface against FastAPI.
+/**
+ * The HTTP client for the Conjury API. Every request carries the anonymous
+ * visitor token. Errors come back as ApiError; a refused batch also carries
+ * its refusal code and the refused event's id.
  */
-import { makeMockApi } from '../mock/mockApi'
+import { visitorToken } from '../lib/visitor'
+import { ApiError } from './errors'
 import type {
-  ChatEvents,
-  ChatMessage,
-  ChatScope,
-  ConnectionView,
-  Id,
-  PromptSuggestion,
-  Reason,
-  ReasonInput,
-  SelectionInput,
-  Space,
-  SpaceView,
-  Widget,
-  WidgetInput,
-  WidgetPatch,
-  World,
-  WorldInput,
-  WorldView,
+  Canvas,
+  Connection,
+  DeleteRequest,
+  Gap,
+  EventRow,
+  Message,
+  NewConnection,
+  NodeRow,
+  Outline,
+  Question,
+  RecordView,
+  Shape,
+  SpaceStatus,
 } from './types'
 
-export { ApiError, ModelBusy, RateLimited, describeError, errorFor } from './errors'
+export { ApiError }
 
-export interface ConjuryApi {
-  /** `mock` in the prototype; `http` from N1. */
-  kind: 'mock' | 'http'
-  /** Called after any change (including an agent's tool calls mid-reply). */
-  subscribe(fn: () => void): () => void
-
-  listSpaces(): Promise<Space[]>
-  createSpace(title: string, description?: string): Promise<Space>
-  updateSpace(id: Id, patch: { title?: string; description?: string }): Promise<Space>
-  deleteSpace(id: Id): Promise<void>
-  /** The space canvas: worlds, derived connections, space-level widgets, types. */
-  getSpace(id: Id): Promise<SpaceView>
-
-  createWorld(spaceId: Id, input: WorldInput): Promise<World>
-  updateWorld(id: Id, patch: Partial<Pick<World, 'title' | 'summary' | 'colour' | 'x' | 'y'>>): Promise<World>
-  deleteWorld(id: Id): Promise<void>
-  getWorld(id: Id): Promise<WorldView>
-
-  createWidget(input: WidgetInput): Promise<Widget>
-  updateWidget(id: Id, patch: WidgetPatch): Promise<Widget>
-  deleteWidget(id: Id): Promise<void>
-
-  getConnection(worldA: Id, worldB: Id): Promise<ConnectionView>
-  createReason(input: ReasonInput): Promise<Reason>
-  updateReason(id: Id, patch: { kind?: string; text?: string }): Promise<Reason>
-  deleteReason(id: Id): Promise<void>
-  newWorldFromSelection(input: SelectionInput): Promise<World>
-
-  messages(scope: ChatScope): Promise<ChatMessage[]>
-  suggestions(scope: ChatScope): Promise<PromptSuggestion[]>
-  /** Send a message and stream the agent's reply; resolves with the saved reply. */
-  chat(scope: ChatScope, text: string, events?: ChatEvents): Promise<ChatMessage>
-
-  /** Prototype only: drop local changes and load the seed again. */
-  resetDemo(): Promise<void>
+/** A write the kernel refused (or a desk rule): nothing changed. */
+export class Refusal extends ApiError {
+  code: string
+  eventId: number | null
+  constructor(status: number, message: string, code: string, eventId: number | null) {
+    super(status, message)
+    this.code = code
+    this.eventId = eventId
+  }
 }
 
-export const api: ConjuryApi = makeMockApi()
+export type Fetch = typeof fetch
+
+export function makeClient(fetchImpl: Fetch = (...a) => fetch(...a), base = '') {
+  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = { 'X-Conjury-Visitor': visitorToken() }
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const res = await fetchImpl(base + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    if (res.ok) return (await res.json()) as T
+    let detail = res.statusText || `HTTP ${res.status}`
+    let code: string | null = null
+    let eventId: number | null = null
+    try {
+      const data = await res.json()
+      if (typeof data?.detail === 'string') detail = data.detail
+      else if (Array.isArray(data?.detail))
+        detail = data.detail.map((d: { msg?: string }) => d.msg).join('; ')
+      if (typeof data?.code === 'string') code = data.code
+      if (typeof data?.event_id === 'number') eventId = data.event_id
+    } catch {
+      // not JSON
+    }
+    if (code) throw new Refusal(res.status, detail, code, eventId)
+    throw new ApiError(res.status, detail)
+  }
+  const get = <T,>(path: string) => request<T>('GET', path)
+  const post = <T,>(path: string, body: unknown = {}) => request<T>('POST', path, body)
+
+  return {
+    request,
+    spaces: () => get<NodeRow[]>('/api/spaces'),
+    createSpace: (title: string, brief: string, repo: string | null) =>
+      post<{ space: NodeRow }>('/api/spaces', { title, brief, repo }),
+    status: (space: number) => get<SpaceStatus>(`/api/spaces/${space}/status`),
+    canvas: (node: number) => get<Canvas>(`/api/nodes/${node}/canvas`),
+    events: (space: number, opts: { before?: number; limit?: number; refused?: boolean } = {}) => {
+      const q = new URLSearchParams()
+      if (opts.before) q.set('before', String(opts.before))
+      q.set('limit', String(opts.limit ?? 50))
+      if (opts.refused) q.set('include_refused', 'true')
+      return get<{ events: EventRow[]; next_before: number | null }>(
+        `/api/spaces/${space}/events?${q}`,
+      )
+    },
+    nodeEvents: (node: number) =>
+      get<{ events: EventRow[]; next_before: number | null }>(`/api/nodes/${node}/events?descendants=true&limit=60`),
+    gaps: (space: number) => get<Gap[]>(`/api/spaces/${space}/gaps`),
+    deleteRequests: (space: number) => get<DeleteRequest[]>(`/api/spaces/${space}/delete-requests`),
+    confirmDelete: (id: number) => post(`/api/delete-requests/${id}/confirm`),
+    declineDelete: (id: number) => post(`/api/delete-requests/${id}/decline`),
+    record: (id: number) => get<RecordView>(`/api/records/${id}`),
+    history: (id: number) =>
+      get<{ record: RecordView; events: EventRow[] }>(`/api/records/${id}/history`),
+    setCell: (record: number, slot: string, value: unknown) =>
+      request<{ record: RecordView }>('PATCH', `/api/records/${record}/cells/${slot}`, { value }),
+    createRecord: (node: number, shape: string, cells: Record<string, unknown>) =>
+      post<{ id: number }>(`/api/nodes/${node}/records`, { shape, cells }),
+    place: (canvas: number, target: { type: string; id: number }, x: number, y: number) =>
+      request<{ id: number }>('PUT', `/api/nodes/${canvas}/placements`, { target, x, y }),
+    shapes: () => get<Shape[]>('/api/shapes'),
+    // agents
+    connect: (space: number) => post<NewConnection>(`/api/spaces/${space}/agents`),
+    connections: (space: number) => get<Connection[]>(`/api/spaces/${space}/agents`),
+    disconnect: (id: number) => request<Connection>('DELETE', `/api/agents/${id}`),
+    // the conversation
+    questions: (space: number) => get<Question[]>(`/api/spaces/${space}/questions`),
+    answer: (question: number, answer: string) =>
+      post(`/api/questions/${question}/answer`, { answer }),
+    outlines: (space: number) => get<Outline[]>(`/api/spaces/${space}/outlines`),
+    approve: (outline: number, removed: number[], notes: Record<number, string>) =>
+      post(`/api/outlines/${outline}/approve`, { removed, notes }),
+    decline: (outline: number, note: string | null) =>
+      post(`/api/outlines/${outline}/decline`, { note }),
+    messages: (node: number) => get<Message[]>(`/api/nodes/${node}/messages`),
+    send: (node: number, text: string) => post(`/api/nodes/${node}/messages`, { text }),
+  }
+}
+
+export type Client = ReturnType<typeof makeClient>
+
+export const api: Client = makeClient()
