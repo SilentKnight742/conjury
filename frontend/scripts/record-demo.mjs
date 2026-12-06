@@ -1,33 +1,50 @@
-// Records the P0 demo flow (not part of CI).
+// The live-build GIF (not part of CI). It starts the scripted lumen run
+// (backend/scripts/demo_lumen.py, which plays the case through Conjury's
+// real MCP tools; it is a script, not a real agent), opens the new space,
+// and records the screen while the run builds it.
 //
-//   node scripts/record-demo.mjs --out ../docs/demo
+//   node scripts/record-demo.mjs --db /tmp/demo.db --out ../docs/demo
+//   python3 scripts/frames-to-gif.py ../docs/demo/frames ../docs/demo/g3-live-build.gif --speed 2
 //
-// Writes a `frames/` folder of PNG frames (Chrome's screencast) and their
-// timestamps (`times.json`), which
-// `scripts/frames-to-gif.py` turns into a GIF and ffmpeg into a video (see
-// that script). Needs the Vite dev server running; starts from the seed.
+// The backend must be serving the same database (CONJURY_DB) with the Vite
+// dev server running. Set CHROMIUM_PATH to use a system Chromium.
 import { chromium } from '@playwright/test'
+import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 
 const { values: a } = parseArgs({
   options: {
     base: { type: 'string', default: 'http://localhost:5173' },
-    out: { type: 'string', default: 'demo' },
+    out: { type: 'string', default: '../docs/demo' },
+    db: { type: 'string' },
+    pace: { type: 'string', default: '0.45' },
   },
 })
-const size = { width: 1280, height: 800 }
+const VISITOR = 'lumen-demo-visitor-000001'
+const size = { width: 1440, height: 900 }
 const frames = join(a.out, 'frames')
 rmSync(frames, { recursive: true, force: true })
 mkdirSync(frames, { recursive: true })
 
+const run = spawn(
+  'uv',
+  ['--directory', '../backend', 'run', 'python', 'scripts/demo_lumen.py', '--db', a.db, '--stages', 'done', '--pace', a.pace, '--start-delay', '3'],
+  { stdio: ['ignore', 'pipe', 'inherit'] },
+)
+const lines = createInterface({ input: run.stdout })
+const space = await new Promise((resolve) => lines.once('line', (l) => resolve(JSON.parse(l).space)))
+const finished = new Promise((resolve) => run.on('exit', resolve))
+
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
 const ctx = await browser.newContext({ viewport: size })
+await ctx.addInitScript((v) => localStorage.setItem('conjury.visitor', v), VISITOR)
 const page = await ctx.newPage()
-const pause = (ms) => page.waitForTimeout(ms)
+await page.goto(`${a.base}/spaces/${space}`)
+await page.waitForSelector('.topbar')
 
-// Chrome's screencast: a frame on every repaint, with its timestamp.
 const times = []
 const cdp = await ctx.newCDPSession(page)
 cdp.on('Page.screencastFrame', async ({ data, metadata, sessionId }) => {
@@ -37,78 +54,16 @@ cdp.on('Page.screencastFrame', async ({ data, metadata, sessionId }) => {
 })
 await cdp.send('Page.startScreencast', { format: 'png', maxWidth: size.width, maxHeight: size.height })
 
-const node = (t) => page.locator('.react-flow__node', { hasText: t })
-const edge = async (t1, t2) => {
-  const id = async (t) => Number(await node(t).getAttribute('data-id'))
-  const [x, y] = [await id(t1), await id(t2)].sort((p, q) => p - q)
-  return page.locator(`.react-flow__edge[data-id="${x}-${y}"] .react-flow__edge-interaction`)
-}
-
-// 1. An empty space; the scripted space agent builds it.
-await page.goto(`${a.base}/`)
-await page.waitForSelector('.space-card')
-await pause(1200)
-await page.click('.space-card:has-text("Try it")')
-await page.waitForSelector('.prompt-chip')
-await pause(1200)
-await page.click('.prompt-chip')
-await page.waitForSelector('.chat-running')
-await page.waitForSelector('.chat-running', { state: 'detached', timeout: 120000 })
-await pause(1500)
-await page.click('button:has-text("Arrange")')
-await pause(2000)
-
-// 2. Why do Checkout and Store connect? Select reasons across two connections.
-await (await edge('Checkout flow design', 'Store / orders')).dispatchEvent('click')
-await page.waitForSelector('.reason-table tbody tr')
-await pause(1800)
-await page.locator('.reason-table tbody input[type=checkbox]').nth(0).check()
-await pause(500)
-await page.locator('.reason-table tbody input[type=checkbox]').nth(1).check()
-await pause(900)
-await (await edge('Pets endpoints', 'Checkout flow design')).dispatchEvent('click')
-await pause(1400)
-await page.locator('.reason-table tbody input[type=checkbox]').nth(0).check()
-await pause(1200)
-
-// 3. New node from selection (copy).
-await page.click('text=New node from selection…')
-await pause(600)
-await page.locator('.dialog input[placeholder]').pressSequentially('Checkout data flow', { delay: 45 })
-await pause(900)
-await page.click('.dialog button[type=submit]')
-await page.waitForSelector('.toast')
-await pause(1600)
-await page.click('.toast a')
-await page.waitForSelector('.widget-card')
-await pause(2200)
-
-// 4. Inside a node: the node agent edits an endpoint.
-await page.locator('.crumbs a').nth(1).click()
-await page.waitForSelector('.node-card')
-await pause(900)
-await node('Pets endpoints').hover()
-await pause(1200)
-await node('Pets endpoints').locator('.node-card').click()
-await page.waitForSelector('.widget-card')
-await pause(1500)
-await page.click('.prompt-chip:has-text("404")')
-await page.waitForSelector('.chat-running')
-await page.waitForSelector('.chat-running', { state: 'detached', timeout: 60000 })
-await pause(2200)
-
-// 5. Back to the space: the launch-readiness tracker.
-await page.locator('.crumbs a').nth(1).click()
-await page.waitForSelector('.node-card')
-await pause(800)
-await page.click('[aria-label="Minimise Space chat"]')
-await pause(600)
-await page.click('[aria-label^="Expand Space widgets"]')
-await pause(2800)
+await finished
+await page.waitForTimeout(2500)
+// End on the in-place preview of the node that needs you.
+await page.getByRole('button', { name: 'Minimise Activity' }).click().catch(() => {})
+await page.waitForTimeout(600)
+await page.locator('.node-card', { hasText: 'My issue' }).locator('.compact').click()
+await page.waitForTimeout(2500)
 
 await cdp.send('Page.stopScreencast')
 writeFileSync(join(frames, 'times.json'), JSON.stringify(times))
-const n = times.length
 await ctx.close()
 await browser.close()
-console.log(frames, `${n} frames`)
+console.log(frames, `${times.length} frames`)

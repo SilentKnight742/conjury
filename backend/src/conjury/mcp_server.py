@@ -79,6 +79,9 @@ class WidgetIn(_In):
     view: O.View
     title: Annotated[Text, StringConstraints(max_length=200)]
     binding: O.Binding
+    # Which slot fills which part of the view (main, sub, meta, body, done,
+    # badge, code, hot_line, quote).
+    config: O.WidgetConfig | None = None
 
 
 def _fail(exc: Exception) -> ToolError:
@@ -318,6 +321,7 @@ def build_server(
                         view=widget.view,
                         title=widget.title,
                         binding=widget.binding,
+                        config=widget.config,
                     ),
                     O.Place(
                         op="place",
