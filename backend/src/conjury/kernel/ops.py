@@ -35,6 +35,7 @@ KindKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}\.[a-z
 Source = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 Coord = Annotated[int, Field(ge=-COORD, le=COORD, strict=True)]
 Size = Annotated[int, Field(ge=1, le=100_000, strict=True)]
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
 class _Op(BaseModel):
@@ -57,11 +58,34 @@ class Endpoint(_Op):
     slot: SlotName | None = None
 
 
+# Fog: a `light` node is mapped by name and counts only; `mapped` has its
+# next layer.
+Explored = Literal["light", "mapped"]
+
+
 class CreateNode(_Op):
     op: Literal["create_node"]
     ref: NewRef | None = None
     parent: IdOrRef
     title: Title
+    # A node kind a mod registered ("code.area"); none means "core.node".
+    kind: KindKey | None = None
+    explored: Explored | None = None
+
+
+class SetNode(_Op):
+    """Change a node's kind or how far it is mapped."""
+
+    op: Literal["set_node"]
+    node: IdOrRef
+    kind: KindKey | None = None
+    explored: Explored | None = None
+
+    @model_validator(mode="after")
+    def _some(self):
+        if self.kind is None and self.explored is None:
+            raise ValueError("set_node changes kind, explored or both")
+        return self
 
 
 class RenameNode(_Op):
@@ -113,6 +137,8 @@ class Link(_Op):
     kind: KindKey
     from_: Endpoint = Field(alias="from")
     to: Endpoint
+    # What flows along it, shown on the map: "execute(sql)", "calls (PyO3)".
+    label: Label | None = None
     source: Source | None = None
     derived_from: list[CellAddr] = Field(default_factory=list, max_length=MAX_DERIVED)
 
@@ -120,6 +146,24 @@ class Link(_Op):
 class Unlink(_Op):
     op: Literal["unlink"]
     link: IdOrRef
+
+
+# What a canvas object can be drawn as (docs/design/rules.md section 6).
+CANVAS_VIEWS = (
+    "card",
+    "flow",
+    "command",
+    "node",
+    "file",
+    "excerpt",
+    "outside",
+    "stub",
+    "code",
+    "list",
+)
+CanvasView = Literal[
+    "card", "flow", "command", "node", "file", "excerpt", "outside", "stub", "code", "list"
+]
 
 
 class Place(_Op):
@@ -132,7 +176,40 @@ class Place(_Op):
     w: Size = 300
     h: Size = 96
     layer: Annotated[int, Field(ge=0, le=1000, strict=True)] = 0
+    # G3's free-text section name (the G3 frame only; replaced by section_id).
     section: Annotated[str, StringConstraints(max_length=80)] | None = None
+    # A canvas object: a node or record shown in a section of `canvas`, with a
+    # view; x and y are relative to the section.
+    section_id: IdOrRef | None = None
+    view: CanvasView | None = None
+
+
+class CreateSection(_Op):
+    """A dotted region on a node's canvas. Its size is fixed when it is made;
+    `temporary` sections (a widget's result) go when their widget does."""
+
+    op: Literal["create_section"]
+    ref: NewRef | None = None
+    canvas: IdOrRef
+    title: Title
+    x: Coord
+    y: Coord
+    w: Size
+    h: Size
+    temporary: bool = False
+    widget: IdOrRef | None = None
+
+
+class MoveSection(_Op):
+    op: Literal["move_section"]
+    section: IdOrRef
+    x: Coord
+    y: Coord
+
+
+class DeleteSection(_Op):
+    op: Literal["delete_section"]
+    section: IdOrRef
 
 
 class Unplace(_Op):
@@ -199,6 +276,68 @@ class WidgetConfig(_Op):
     quote: SlotName | None = None  # a quoted outside line (card)
 
 
+# A widget's rail icon: one of these names, drawn by the app (never a URL or
+# markup from an agent).
+ICONS = (
+    "issues",
+    "plan",
+    "tests",
+    "search",
+    "navigator",
+    "activity",
+    "overview",
+    "guide",
+    "path",
+    "file",
+    "explain",
+    "history",
+    "gather",
+    "list",
+    "note",
+    "flag",
+    "chart",
+    "link",
+    "people",
+    "package",
+)
+Icon = Literal[
+    "issues",
+    "plan",
+    "tests",
+    "search",
+    "navigator",
+    "activity",
+    "overview",
+    "guide",
+    "path",
+    "file",
+    "explain",
+    "history",
+    "gather",
+    "list",
+    "note",
+    "flag",
+    "chart",
+    "link",
+    "people",
+    "package",
+]
+# Where a widget is available: everywhere in the space, inside its node (and
+# deeper), or while a resource is selected. Task scope arrives with tasks (G3.5b).
+Scope = Literal["universal", "layer", "resource"]
+Badge = Literal["count", "steps"]
+
+
+class Overlay(_Op):
+    """What an asked widget draws on the map and canvas while it exists: a tag
+    on each thing its records link to with `link_kind` ("#{number}"), and a
+    badge on the map node that holds them ("{n} issue{s}")."""
+
+    link_kind: KindKey
+    tag: Label
+    badge: Label | None = None
+
+
 class CreateWidget(_Op):
     op: Literal["create_widget"]
     ref: NewRef | None = None
@@ -207,6 +346,24 @@ class CreateWidget(_Op):
     title: Title
     binding: Binding
     config: WidgetConfig | None = None
+    scope: Scope = "layer"
+    # Only in layers of this node kind ("code.file"); none: any kind.
+    layer_kind: KindKey | None = None
+    # For resource scope: the node or record it belongs to.
+    resource: Endpoint | None = None
+    icon: Icon = "list"
+    badge: Badge | None = None
+    overlay: Overlay | None = None
+    # The chat message (a record) that asked for it.
+    asked_in: IdOrRef | None = None
+
+    @model_validator(mode="after")
+    def _resource(self):
+        if (self.scope == "resource") != (self.resource is not None):
+            raise ValueError("a resource is given for, and only for, resource scope")
+        if self.resource is not None and self.resource.type not in ("node", "record"):
+            raise ValueError("a widget's resource is a node or a record")
+        return self
 
 
 class UpdateWidget(_Op):
@@ -230,10 +387,14 @@ Operation = Annotated[
     | CreateRecord
     | SetCell
     | DeleteRecord
+    | SetNode
     | Link
     | Unlink
     | Place
     | Unplace
+    | CreateSection
+    | MoveSection
+    | DeleteSection
     | CreateWidget
     | UpdateWidget
     | DeleteWidget,

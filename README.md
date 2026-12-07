@@ -7,12 +7,14 @@ MCP, asks at most three questions, proposes an outline, and builds only the
 nodes you approve. Conjury does no thinking of its own: it stores what the
 agent writes, checks every write, and computes what needs your attention.
 
-> **Status (G3).** The backend is the kernel (G1) and Conjury as an MCP
-> server (G2). The frontend is the designed screens (`docs/design/`) on the
-> real API, live over server-sent events (G3). The contributor mod's shapes
-> and attention rules are in; its agent instructions, `docs/run.md` and a run
-> with a real agent come in G4. This README is rewritten in G4. The plan is in
-> `CLAUDE.md` and `docs/architecture.md`.
+> **Status (G3.5a, backend).** The backend is the kernel (G1), Conjury as an
+> MCP server (G2) and the backend of the three spaces (G3.5a): node kinds and
+> fog, connections projected per layer, node cards, canvas sections, widget
+> scopes, search, and entering a node as the go-ahead to map its next layer.
+> The frontend is still the G3 frame (`docs/design/archive/`); the new frame
+> from `docs/design/` is G3.5a's second PR, and the screenshots and GIF below
+> are from G3. This README is rewritten in G4. The plan is in `CLAUDE.md` and
+> `docs/architecture.md`.
 
 ![The live build: Claude Code's approved outline filling in, a pick, attention arriving, and the in-place preview](docs/demo/g3-live-build.gif)
 
@@ -58,13 +60,16 @@ To look around without an agent, fill a database with the scripted run and
 point the backend at it:
 
 ```bash
-cd backend && uv run python scripts/demo_lumen.py --db /tmp/demo.db --stages done
+cd backend && uv run python scripts/demo_lumen.py --db /tmp/demo.db --stages file
 CONJURY_DB=/tmp/demo.db CONJURY_AGENT_PRESENCE_S=86400 make dev
 ```
 
 then, in the browser's console on http://localhost:5173,
 `localStorage.setItem('conjury.visitor', 'lumen-demo-visitor-000001')` and
-reload. `--pace 1` makes the run slow enough to watch it build live.
+reload. `--pace 1` makes the run slow enough to watch it build live. The
+stages (`root`, `area`, `contribute`, `wrapper`, `file`, ...) are listed at the
+top of the script; until the new frame lands, the G3 screens show only part
+of what they hold.
 
 ## Backend (G1 kernel, G2 MCP server)
 
@@ -121,7 +126,7 @@ mounted on the same app as the REST API. Each connection belongs to one space:
    ```
 
 The agent works as `agent:<connection id>`, on behalf of the person who made
-the connection; every event it causes records both. Its 16 tools:
+the connection; every event it causes records both. Its 20 tools:
 
 | Tool | What it does |
 |---|---|
@@ -129,9 +134,12 @@ the connection; every event it causes records both. Its 16 tools:
 | `ask_questions` | Up to 3 questions per outline round; answers arrive through `wait_for_user` |
 | `propose_outline` | The nodes it will build, each with a one-line reason; `initial` or `addition` |
 | `wait_for_user` | Long poll (≤ 50 s): answers, outline decisions, chat messages, delete decisions |
-| `list_shapes` | Shapes, link kinds and widget views it may use |
-| `create_node` | Builds an approved outline item; anything else is refused (`outline.approved_only`) |
-| `create_record`, `set_cell`, `link`, `place`, `unplace` | Writes inside the nodes it built (each with a `source`) |
+| `list_shapes` | Shapes, node kinds, link kinds, widget and canvas views, section sizes, icons |
+| `create_node` | Builds an approved outline item, or a direct child of a node the person entered; anything else is refused (`outline.approved_only`) |
+| `set_node` | A node's kind, or `explored: mapped` once its next layer is built |
+| `create_record`, `set_cell`, `link` | Writes inside the nodes it built (each with a `source`); connections carry a label |
+| `create_section`, `add_to_canvas` | The canvas: a section by size, then objects in it; Conjury lays them out, and only the person moves them |
+| `add_widget`, `remove_widget`, `show_on_canvas` | Widgets the person asked for (right rail; a fixed set of icons; scopes; overlays), and a widget's result as a temporary section |
 | `query`, `recent_events` | Reads; every value carries its mark (`outside`, `agent`, `derived`, `none`) |
 | `post_message` | Replies (or action lines) in a node's chat |
 | `report_gap` | Logs a missing block |
@@ -156,7 +164,9 @@ make test-backend    # kernel: cells, apply, nesting, links, events and replay,
                      # taint, grants, API, the bad-input sweep; MCP (in-process
                      # client): connections, outline gate, sources and marks,
                      # deletes, chat, wait_for_user, queries, widgets,
-                     # attention, limits, the tool sweep
+                     # attention, limits, the tool sweep; G3.5: node kinds,
+                     # sections, layer projection, cards, rails, search,
+                     # layout, the entered-node gate, the scripted run
 make test-frontend   # Vitest: the client, the stream, safe text, the header pill,
                      # geometry, event summaries, the theme, and the screens
                      # (questions, outline, preview, chat, plan, deletes)
@@ -191,8 +201,13 @@ backend/src/conjury/
               messages, gaps, delete requests)
   attention.py  attention v1: rules over cells, rolled up
   mcp_server.py the MCP tools (HTTP at /mcp, or stdio)
-  views.py    read models for the UI: canvas, status, record history, the stream
-  mods/       contributor.py: the contributor mod's shapes, link kinds and rules
+  views.py    read models for the G3 UI: canvas, status, record history, the stream
+  layers.py   read models for the three spaces: a layer of the map, its canvas,
+              the widget rails, search
+  layout.py   where the agent's sections and canvas objects go (it never gives
+              coordinates)
+  mods/       code.py: the code mod's node kinds, shapes, link kinds, rules and
+              default widgets
 backend/scripts/demo_lumen.py   the scripted lumen run (not an agent)
   api.py      REST API, Origin and token gates, /mcp mount
   llm/        model providers (kept for later milestones; unused so far)

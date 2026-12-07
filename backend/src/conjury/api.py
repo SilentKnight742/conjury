@@ -20,7 +20,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import views
+from . import layers, views
 from .agent import AgentOffline, DeskError, Unauthorised
 from .attention import node_attention
 from .blocks import register_blocks
@@ -47,6 +47,8 @@ class NewSpace(_Body):
 
 class NewChild(_Body):
     title: O.Title
+    kind: O.KindKey | None = None
+    explored: O.Explored | None = None
     x: O.Coord | None = None
     y: O.Coord | None = None
     w: O.Size = 300
@@ -83,7 +85,13 @@ class NewLink(_Body):
     kind: O.KindKey
     from_: IntEndpoint = Field(alias="from")
     to: IntEndpoint
+    label: O.Label | None = None
     source: O.Source | None = None
+
+
+class Position(_Body):
+    x: O.Coord
+    y: O.Coord
 
 
 class Answer(_Body):
@@ -301,7 +309,16 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     @app.post("/api/nodes/{node_id}/children", status_code=201)
     def create_child(node_id: Id, body: NewChild, who: Actor):
         space_id = store.space_of("node", node_id, who)
-        ops: list = [O.CreateNode(op="create_node", ref="n", parent=node_id, title=body.title)]
+        ops: list = [
+            O.CreateNode(
+                op="create_node",
+                ref="n",
+                parent=node_id,
+                title=body.title,
+                kind=body.kind,
+                explored=body.explored,
+            )
+        ]
         if body.x is not None and body.y is not None:
             ops.append(
                 O.Place(
@@ -427,6 +444,7 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
             kind=body.kind,
             from_=O.Endpoint(**body.from_.model_dump()),
             to=O.Endpoint(**body.to.model_dump()),
+            label=body.label,
             source=body.source,
         )
         event = apply(who, space_id, [op])
@@ -560,6 +578,79 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    # ---------- the three spaces (G3.5): map, canvas, rails ----------
+
+    @app.get("/api/node-kinds")
+    def node_kinds():
+        return store.node_kinds()
+
+    @app.get("/api/nodes/{node_id}/layer")
+    def node_layer(node_id: Id, who: Actor):
+        return layers.layer(store, who, node_id)
+
+    @app.get("/api/nodes/{node_id}/layer/canvas")
+    def layer_canvas(node_id: Id, who: Actor):
+        return layers.canvas(store, who, node_id)
+
+    @app.get("/api/nodes/{node_id}/layer/widgets")
+    def layer_widgets(node_id: Id, who: Actor):
+        return layers.widgets(store, desk, who, node_id)
+
+    @app.post("/api/nodes/{node_id}/enter")
+    def enter(node_id: Id, who: Actor):
+        return desk.enter(who, node_id)
+
+    @app.get("/api/spaces/{space_id}/search")
+    def search(
+        space_id: Id,
+        who: Actor,
+        q: Annotated[str, Query(max_length=100)] = "",
+        limit: Annotated[int, Query(ge=1, le=layers.SEARCH_MAX)] = 20,
+    ):
+        return layers.search(store, who, space_id, q, limit)
+
+    @app.patch("/api/placements/{placement_id}")
+    def move_placement(placement_id: Id, body: Position, who: Actor):
+        """Move a canvas object, or a node on the full map (the person only)."""
+        space_id = store.space_of("placement", placement_id, who)
+        row = store._one("SELECT * FROM placements WHERE id = ?", (placement_id,))
+        op = O.Place(
+            op="place",
+            canvas=row["canvas_id"],
+            target=O.Endpoint(type=row["target_type"], id=row["target_id"]),
+            x=body.x,
+            y=body.y,
+            w=row["w"],
+            h=row["h"],
+            layer=row["layer"],
+            section=row["section"],
+            section_id=row["section_id"],
+            view=row["view"],
+        )
+        return {"event": apply(who, space_id, [op])}
+
+    @app.patch("/api/sections/{section_id}")
+    def move_section(section_id: Id, body: Position, who: Actor):
+        space_id = store.space_of("section", section_id, who)
+        op = O.MoveSection(op="move_section", section=section_id, x=body.x, y=body.y)
+        return {"event": apply(who, space_id, [op])}
+
+    @app.delete("/api/sections/{section_id}")
+    def delete_section(section_id: Id, who: Actor):
+        space_id = store.space_of("section", section_id, who)
+        return {
+            "event": apply(
+                who, space_id, [O.DeleteSection(op="delete_section", section=section_id)]
+            )
+        }
+
+    @app.delete("/api/widgets/{widget_id}")
+    def delete_widget(widget_id: Id, who: Actor):
+        space_id = store.space_of("widget", widget_id, who)
+        return {
+            "event": apply(who, space_id, [O.DeleteWidget(op="delete_widget", widget=widget_id)])
+        }
 
     @app.get("/api/nodes/{node_id}/attention")
     def attention(node_id: Id, who: Actor):

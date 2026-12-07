@@ -1,21 +1,30 @@
 """A scripted lumen run: the reference case (docs/test-case-lumen.md) played
 through Conjury's real MCP tools, offline. It is not an agent: every tool
-call and every answer is written out below. It feeds the G3 screenshots and
-lets you watch a build arrive live in the UI.
+call and every answer is written out below. It feeds the G3.5 screenshots
+and lets you watch a map arrive live in the UI.
 
-    uv run python scripts/demo_lumen.py --db conjury.db --stages done
-    uv run python scripts/demo_lumen.py --db conjury.db --stages done --pace 1.5
+    uv run python scripts/demo_lumen.py --db conjury.db --stages file
+    uv run python scripts/demo_lumen.py --db conjury.db --stages root --pace 1.5
 
 Each stage in --stages gets its own space, played up to that stage, so one
 database can hold every screen's state. It prints {"stage": space id, ...}
 as JSON. Stages, in order:
-    brief connected questions answered outline approved building pick done
-    working more more_approved refused disconnected no_agent
-The person's side (answers, approval, the pick, ticks) is played through the
-same desk the REST API uses.
+    brief  questions  outline  root  area  contribute  wrapper  file  no_agent
+- root: the repo mapped wide and shallow (seven areas in fog), its
+  connections and the bird's-eye canvas.
+- area: the person entered Python bindings; its parts, connections, stubs
+  and canvas (files, call path, material) are mapped lightly.
+- contribute: "I want to contribute" at the root; the agent adds an Issues
+  widget (right rail) whose tags land on files and map nodes.
+- wrapper, file: the person went into Rust wrapper, then cursor.rs.
+- no_agent: the file stage with the agent disconnected.
+The map, minimap and full map are views of the same data; any stage serves
+them. The person's side (answers, approval, entering, chat) is played through
+the same desk the REST API uses.
 """
 
 import argparse
+import contextlib
 import json
 import sys
 import time
@@ -27,42 +36,46 @@ from mcp import Client
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import contextlib
-
 from conjury.blocks import register_blocks
 from conjury.config import load_settings
 from conjury.kernel import Store
-from conjury.kernel import ops as O
 from conjury.mcp_server import build_server, services
 
 STAGES = [
     "brief",
-    "connected",
     "questions",
-    "answered",
     "outline",
-    "approved",
-    "building",
-    "pick",
-    "done",
+    "root",
+    "area",
+    "contribute",
+    "wrapper",
+    "file",
     "no_agent",
-    "disconnected",
-    "working",
-    "more",
-    "more_approved",
-    "refused",
 ]
 VISITOR = "lumen-demo-visitor-000001"
-REPO = "github:lumen-db/lumen"
+GH = "github:lumen-db/lumen"
 BRIEF = (
-    "I want to make my first contribution to lumen. I know Python well and a bit of Rust. "
-    "Find me something I can finish in a weekend, ideally in the Python bindings or the "
-    "docs, and help me understand the code around it."
+    "I'm new to lumen. Map it so I can understand how it works. "
+    "I know Python well and a bit of Rust."
 )
+NOW = datetime.now(UTC).replace(microsecond=0)
 
 
 def iso(dt: datetime) -> str:
     return dt.astimezone(UTC).isoformat(timespec="seconds")
+
+
+AS_OF = iso(NOW - timedelta(minutes=12))
+
+
+def ago(**kw) -> str:
+    return iso(NOW - timedelta(**kw))
+
+
+def bars(*recent: int, base: int = 0) -> str:
+    """30 days of commit counts, oldest first, ending with `recent`."""
+    days = [base + (i * 7 % 3 if base else 0) for i in range(30 - len(recent))]
+    return ",".join(str(d) for d in [*days, *recent])
 
 
 class Played(Exception):
@@ -80,7 +93,8 @@ class Run:
         self.conn = self.connections.authenticate(self.token)
         self.server = build_server(store, settings, self.connections, self.desk, token=self.token)
         self.client: Client | None = None
-        self.nodes: dict[str, int] = {}
+        self.n: dict[str, int] = {"lumen": self.space}
+        self.r: dict[str, int] = {}
 
     # ---------- helpers ----------
 
@@ -96,66 +110,76 @@ class Run:
             await anyio.sleep(self.pace)
         return result.structured_content
 
-    async def refused(self, tool: str, **args) -> str:
-        result = await self.client.call_tool(tool, args)
-        assert result.is_error, f"{tool} should have been refused"
-        return result.content[0].text
-
-    async def record(self, node: str, shape: str, cells: dict, source: str, **kw) -> int:
-        out = await self.call(
-            "create_record", node=self.nodes[node], shape=shape, cells=cells, source=source, **kw
-        )
-        return out["created"][0]
-
-    async def widget(
-        self,
-        node: str,
-        view: str,
-        title: str,
-        binding: dict,
-        config: dict,
-        x: int,
-        y: int,
-        w: int = 380,
-        h: int = 300,
-    ):
-        await self.call(
-            "place",
-            canvas=self.nodes[node],
-            x=x,
-            y=y,
-            w=w,
-            h=h,
-            widget={"view": view, "title": title, "binding": binding, "config": config},
-        )
-
-    async def act(self, node: str, *lines: str, source: str = "self"):
-        for line in lines:
-            await self.call(
-                "post_message", node=self.nodes[node], text=line, kind="action", source=source
-            )
-
-    async def say(self, node: str, text: str, source: str = "self", reply_to: int | None = None):
-        args = {"node": self.nodes[node], "text": text, "source": source}
-        if reply_to:
-            args["reply_to"] = reply_to
-        return (await self.call("post_message", **args))["message_id"]
-
-    def person_says(self, node: str, text: str) -> int:
-        return self.desk.send_message(self.user, self.nodes[node], text)["message_id"]
-
-    def person_ticks(self, record: int, note: str | None = None):
-        ops = [O.SetCell(op="set_cell", record=record, slot="done", value=True)]
-        if note:
-            ops.append(O.SetCell(op="set_cell", record=record, slot="done_note", value=note))
-        self.store.apply(self.user, self.space, ops)
-
-    # ---------- the run ----------
-
     async def person(self):
         """A pause before the person acts, so a watched run reads at human speed."""
         if self.pace:
             await anyio.sleep(self.pace * 4)
+
+    async def record(self, node: str, shape: str, cells: dict, source: str, key=None) -> int:
+        out = await self.call(
+            "create_record", node=self.n[node], shape=shape, cells=cells, source=source
+        )
+        rid = out["created"][0]
+        if key:
+            self.r[key] = rid
+        return rid
+
+    async def profile(self, node: str, source: str, **cells):
+        cells.setdefault("as_of", AS_OF)
+        await self.record(node, "code.profile", cells, source)
+
+    async def change(self, node: str, when: str, what: str, who: str, kind="commit", sha=None):
+        cells = {"when": when, "what": what, "who": who, "kind": kind, "as_of": AS_OF}
+        if sha:
+            cells["sha"] = sha
+        await self.record(node, "code.change", cells, GH)
+
+    async def child(self, parent: str, title: str, kind: str, explored="light") -> int:
+        out = await self.call(
+            "create_node", parent=self.n[parent], title=title, kind=kind, explored=explored
+        )
+        self.n[title] = out["created"][0]
+        return self.n[title]
+
+    def end(self, name: str) -> dict:
+        if name in self.n:
+            return {"type": "node", "id": self.n[name]}
+        return {"type": "record", "id": self.r[name]}
+
+    async def connect(self, kind: str, a: str, b: str, label: str | None, source: str = GH):
+        args = {"kind": kind, "from_end": self.end(a), "to_end": self.end(b), "source": source}
+        if label:
+            args["label"] = label
+        await self.call("link", **args)
+
+    async def section(self, node: str, title: str, size: str, *items) -> int:
+        out = await self.call("create_section", node=self.n[node], title=title, size=size)
+        sid = out["created"][0]
+        await self.call(
+            "add_to_canvas",
+            section=sid,
+            items=[
+                {"target": self.end(name), **({"view": view} if view else {})}
+                for name, view in items
+            ],
+        )
+        return sid
+
+    async def say(self, node: str, text: str, reply_to: int | None = None) -> int:
+        args = {"node": self.n[node], "text": text, "source": "self"}
+        if reply_to:
+            args["reply_to"] = reply_to
+        return (await self.call("post_message", **args))["message_id"]
+
+    async def heard(self, kind: str) -> dict:
+        for _ in range(4):
+            items = (await self.call("wait_for_user", timeout_s=2))["items"]
+            found = next((i for i in items if i["type"] == kind), None)
+            if found:
+                return found
+        raise RuntimeError(f"no {kind} item")
+
+    # ---------- the run ----------
 
     async def play(self, start_delay: float = 0.0):
         if start_delay:
@@ -167,13 +191,13 @@ class Run:
             self.client = client
             try:
                 await self.call("get_brief")
-                self.reached("connected")
                 await self.questions()
                 await self.outline()
-                await self.build()
-                await self.working()
-                await self.more()
-                await self.refused_write()
+                await self.root()
+                await self.area()
+                await self.contribute()
+                await self.wrapper()
+                await self.file()
             except Played:
                 return
 
@@ -182,30 +206,31 @@ class Run:
             "ask_questions",
             questions=[
                 {
-                    "text": "Do docs-only fixes count?",
-                    "why": "9 of the 23 issues that fit are docs only.",
-                    "choices": ["Yes", "No, code only"],
-                },
-                {
-                    "text": "How much Rust are you happy to touch?",
-                    "why": "The Python bindings are a thin PyO3 layer over the Rust core.",
-                    "choices": [
-                        "None",
-                        "A little, in the binding layer",
-                        "Happy to work in the core",
-                    ],
-                },
+                    "text": "Go deep into the bindings first, since you know Python?",
+                    "why": "lumen is mostly Rust; the Python bindings are where you can read most.",
+                    "choices": ["Yes, the bindings first", "No, the core first"],
+                }
             ],
         )
         self.reached("questions")
-        a, b = q["question_ids"]
         await self.person()
-        self.desk.answer(self.user, a, "Yes")
-        self.desk.answer(self.user, b, "A little, in the binding layer")
-        self.reached("answered")
-        await self.call("wait_for_user", timeout_s=1)
+        self.desk.answer(self.user, q["question_ids"][0], "Yes, the bindings first")
+        await self.heard("answer")
 
     async def outline(self):
+        areas = [
+            ("Storage engine", "pages, WAL and compaction: where data lives.", "storage"),
+            ("Query layer", "parser, planner and executor: every query passes here.", "query"),
+            (
+                "Python bindings",
+                "you know Python; the bindings first, as you said.",
+                "bindings/python",
+            ),
+            ("Node bindings", "the same core for Node; to compare.", "bindings/node"),
+            ("Go bindings", "the same core for Go; to compare.", "bindings/go"),
+            ("Docs", "the user guide and the API reference.", "docs"),
+            ("Tooling and CI", "how lumen is built and tested.", ".github"),
+        ]
         out = await self.call(
             "propose_outline",
             kind="initial",
@@ -213,709 +238,490 @@ class Run:
                 {
                     "title": "lumen",
                     "root": True,
-                    "reason": "every space starts with what it is about.",
-                    "contents": "What the repo is, in three lines",
-                    "sources": [f"{REPO}/README.md"],
+                    "reason": "what lumen is, how the areas fit together, how to build it.",
+                    "sources": [f"{GH}/README.md"],
                 },
-                {
-                    "title": "Getting started",
-                    "reason": "you need to build and test the Python bindings before changing anything.",
-                    "contents": "Build steps, the test command, the 3 contribution rules that apply to you",
-                    "sources": [f"{REPO}/CONTRIBUTING.md", f"{REPO}/Makefile"],
-                },
-                {
-                    "title": "Python bindings",
-                    "reason": "your brief points here, and you know Python well.",
-                    "contents": "Main files and how each maps to the Rust core",
-                    "sources": [f"{REPO}/bindings/python"],
-                },
-                {
-                    "title": "Candidate issues",
-                    "reason": "you want something you can finish in a weekend.",
-                    "contents": "5 issues ranked for you: Python or docs, small, no assignee, no open PR",
-                    "sources": [REPO],
-                },
-                {
-                    "title": "My issue",
-                    "deferred": True,
-                    "reason": "to keep everything about the one you pick in one place.",
-                    "contents": "The issue, a code map, related work, a plan and your notes",
-                },
+                *[
+                    {
+                        "title": t,
+                        "reason": why,
+                        "contents": "lightly: names, counts and connections; deeper when you go in",
+                        "sources": [f"{GH}/{path}"],
+                    }
+                    for t, why, path in areas
+                ],
             ],
             left_out=[
-                {"title": "Storage engine", "reason": "your brief does not ask for it."},
-                {"title": "Query planner", "reason": "your brief does not ask for it."},
-                {"title": "Releases", "reason": "not needed for a first contribution."},
-                {"title": "CI history", "reason": "not needed for a first contribution."},
-                {"title": "Community", "reason": "not needed for a first contribution."},
-                {"title": "Node and Go bindings", "reason": "you asked for Python or docs."},
+                {"title": "Benchmarks", "reason": "not needed to understand how it works."},
+                {"title": "Releases", "reason": "ask for it if you want the history."},
             ],
         )
-        self.outline_items = {i["title"]: i["id"] for i in out["outline"]["items"]}
+        self.items = {i["title"]: i["id"] for i in out["outline"]["items"]}
         self.reached("outline")
         await self.person()
         self.desk.approve(self.user, out["outline"]["id"], [], {})
-        self.reached("approved")
-        await self.call("wait_for_user", timeout_s=1)
+        await self.heard("outline_decision")
 
-    async def build_node(self, title: str, x: int, y: int) -> int:
-        out = await self.call("create_node", outline_item=self.outline_items[title], x=x, y=y)
-        self.nodes[title] = out["created"][0]
-        return self.nodes[title]
-
-    async def build(self):
-        self.nodes["lumen"] = self.space
-        # The root's repository record: its lines are the top bar's subtitle.
+    async def root(self):
+        await self.call("set_node", node=self.space, kind="code.repo")
+        await self.profile(
+            "lumen",
+            f"{GH}/README.md",
+            short="lumen",
+            summary="An embedded SQL database in Rust, with Python, Node and Go bindings "
+            "· the whole repo from above",
+            count=214,
+            count_unit="files",
+            language="Rust",
+            activity=bars(4, 2, 6, 3, 5, base=2),
+            commits_30d=71,
+        )
         await self.record(
             "lumen",
-            "contrib.repository",
+            "code.repository",
             {
-                "name": "lumen",
+                "name": "What lumen is",
                 "url": "https://github.com/lumen-db/lumen",
-                "lines": "An embedded database written in Rust, with Python, Node and Go bindings.\n"
-                "About 180 open issues, 40 open PRs, 60 contributors.\n"
-                "You're here for a first contribution in the Python bindings or the docs.",
+                "lines": "lumen is an embedded SQL database: a library you link into your "
+                "program, with no server. The core is Rust; Python, Node and Go call it "
+                "through thin bindings.",
+                "facts": "Rust\n214 files\n7 areas\nv0.8.1\nCI passing\nMIT",
+                "as_of": AS_OF,
             },
-            f"{REPO}/README.md",
+            f"{GH}/README.md",
+            key="repo",
         )
-
-        await self.build_node("Getting started", 20, 120)
-        for i, (title, kind, detail, important) in enumerate(
-            [
-                (
-                    "Build the bindings with maturin develop",
-                    "step",
-                    "inside bindings/python",
-                    False,
-                ),
-                (
-                    "Run make test-python",
-                    "command",
-                    "the whole Python suite, from the repo root",
-                    False,
-                ),
-                (
-                    "Commits must be signed off",
-                    "rule",
-                    "git commit -s · from CONTRIBUTING.md",
-                    True,
-                ),
-                ("Comment on the issue before you start", "rule", "so nobody else takes it", False),
-                ("One issue per PR", "rule", "keep the change small", False),
-            ]
+        areas = {
+            "Storage engine": dict(short="Storage", count=61, activity=bars(3, 1, 4, base=1)),
+            "Query layer": dict(
+                short="Query",
+                count=48,
+                activity=bars(2, 5, 3, 4, base=1),
+                changed=True,
+                change_note="3 files since Tue",
+            ),
+            "Python bindings": dict(
+                short="Python",
+                summary="PyO3 wrapper that turns lumen's Rust core into a Python package "
+                "· 23 files, 4 parts",
+                count=23,
+                activity=bars(1, 0, 2, 1),
+                changed=True,
+                change_note="cursor.rs",
+            ),
+            "Node bindings": dict(short="Node", count=19, activity=bars(0, 1)),
+            "Go bindings": dict(short="Go", count=17, activity=bars(1)),
+            "Docs": dict(short="Docs", count=31, activity=bars(0, 2, 1)),
+            "Tooling and CI": dict(
+                short="CI", count=15, activity=bars(1, 0, 1), changed=True, change_note="CI config"
+            ),
+        }
+        for title, profile in areas.items():
+            out = await self.call(
+                "create_node", outline_item=self.items[title], kind="code.area", explored="light"
+            )
+            self.n[title] = out["created"][0]
+            await self.profile(title, GH, count_unit="files", **profile)
+        await self.change(
+            "Query layer", ago(days=2), "planner: push filters down", "@ochen", sha="5a1e0b2"
+        )
+        await self.change(
+            "Python bindings", ago(days=1), "@tkade changed cursor.rs", "@tkade", sha="9f2c1d4"
+        )
+        await self.change(
+            "Python bindings", ago(days=3), "PR #402 merged: fetchall", "@jlin", kind="pr"
+        )
+        await self.change(
+            "Storage engine", ago(days=5), "wal: fsync batching", "@mira", sha="77b0e19"
+        )
+        await self.change(
+            "Tooling and CI", ago(days=1), "ci: cache maturin builds", "@tkade", sha="c0ffee1"
+        )
+        # Connections at the root.
+        await self.connect("code.calls", "Python bindings", "Query layer", "execute(sql)")
+        await self.connect("code.calls", "Node bindings", "Query layer", "execute(sql)")
+        await self.connect("code.calls", "Go bindings", "Query layer", "calls the C API")
+        await self.connect(
+            "code.reads_writes", "Query layer", "Storage engine", "reads / writes pages"
+        )
+        await self.connect("code.builds", "Tooling and CI", "Query layer", "builds and tests")
+        # The bird's-eye canvas.
+        await self.record(
+            "lumen",
+            "code.flow",
+            {
+                "title": "How a query travels",
+                "steps": "a program using lumen\nBindings\nQuery layer\nStorage engine\none file on disk",
+                "outside_first": True,
+                "outside_last": True,
+            },
+            f"{GH}/docs/architecture.md",
+            key="flow",
+        )
+        for cmd, why in (
+            ("cargo build --release", "the Rust core"),
+            ("maturin develop", "the Python bindings, into your venv"),
+            ("make test", "every test"),
+            ("python examples/quickstart.py", "a first query"),
         ):
             await self.record(
-                "Getting started",
-                "contrib.guide",
-                {"title": title, "kind": kind, "detail": detail, "important": important},
-                f"{REPO}/CONTRIBUTING.md",
+                "lumen",
+                "code.guide",
+                {"title": cmd, "kind": "command", "detail": why},
+                f"{GH}/README.md",
+                key=cmd,
             )
-            if i == 1:
-                self.reached("building")
-        await self.widget(
-            "Getting started",
-            "list",
-            "Build, test and the rules",
-            {"query": {"node": self.nodes["Getting started"], "shape": "contrib.guide"}},
-            {"main": "title", "sub": "detail", "badge": "kind"},
-            x=20,
-            y=20,
-            w=460,
-        )
-
-        await self.build_node("Python bindings", 360, 100)
-        files = [
-            (
-                "bindings/python/src/cursor.rs",
-                "cursor.rs",
-                "rs",
-                "Cursor: fetchone, fetchmany, fetchall",
-                True,
-                "commit 9f2c1d · near fetchmany",
-            ),
-            (
-                "bindings/python/src/connection.rs",
-                "connection.rs",
-                "rs",
-                "Connection and transactions",
-                False,
-                None,
-            ),
-            (
-                "bindings/python/src/row.rs",
-                "row.rs",
-                "rs",
-                "Row: keys, values, indexing",
-                False,
-                None,
-            ),
-            (
-                "bindings/python/lumen/__init__.pyi",
-                "__init__.pyi",
-                "pyi",
-                "type stubs",
-                False,
-                None,
-            ),
-            ("bindings/python/lumen/cursor.pyi", "cursor.pyi", "pyi", "Cursor stub", False, None),
-            (
-                "bindings/python/pyproject.toml",
-                "pyproject.toml",
-                "toml",
-                "maturin build config",
-                False,
-                None,
-            ),
-        ]
-        for path, name, kind, role, changed, note in files:
-            await self.record(
-                "Python bindings",
-                "contrib.code_reference",
-                {
-                    "path": path,
-                    "name": name,
-                    "kind": kind,
-                    "role": role,
-                    "changed_on_main": changed,
-                    "change_note": note,
-                },
-                f"{REPO}/{path}",
-            )
-        await self.widget(
-            "Python bindings",
-            "map",
-            "Files and their Rust side",
-            {"query": {"node": self.nodes["Python bindings"], "shape": "contrib.code_reference"}},
-            {"main": "path", "sub": "role", "badge": "kind"},
-            x=20,
-            y=20,
-            w=520,
-        )
-
-        await self.build_node("Candidate issues", 700, 120)
-        self.reached("disconnected")
-        await self.act(
-            "Candidate issues",
-            "Read 182 open issues · lumen-db/lumen",
-            "Kept 23 that fit your brief",
-            source=REPO,
-        )
-        issues = [
-            (
-                431,
-                "Python: Cursor.fetchmany() ignores the size argument",
-                "Python · 1 file · maintainer active this week",
-                False,
-                None,
-            ),
-            (
-                409,
-                "Docs: examples for Cursor methods",
-                "docs only · no Rust · 2–3 hours",
-                False,
-                None,
-            ),
-            (
-                415,
-                "Python: Row.keys() missing from the stub",
-                "Python · type stub only · small",
-                False,
-                None,
-            ),
-            (
-                377,
-                "Docs: explain isolation levels",
-                "docs only · a longer read",
-                True,
-                "no longer a good pick · 4 others left",
-            ),
-            (
-                420,
-                "Python: better error for closed cursors",
-                "Python · touches the core a little",
-                False,
-                None,
-            ),
-        ]
-        self.issue_ids = {}
-        for rank, (num, title, why, _has_pr, pr_note) in enumerate(issues, start=1):
-            self.issue_ids[num] = await self.record(
-                "Candidate issues",
-                "contrib.issue",
-                {
-                    "number": num,
-                    "title": title,
-                    "state": "open",
-                    "why_fits": why,
-                    "rank": rank,
-                    "has_pr": False,
-                    "pr_note": pr_note,
-                    "labels": "good first issue",
-                },
-                f"{REPO}#{num}",
-            )
-        await self.widget(
-            "Candidate issues",
-            "list",
-            "Ranked for your weekend",
+        await self.record(
+            "lumen",
+            "code.excerpt",
             {
-                "query": {
-                    "node": self.nodes["Candidate issues"],
-                    "shape": "contrib.issue",
-                    "order_by": "rank",
-                }
+                "title": "Contributing",
+                "text": "Sign commits with -s. Run make test-python for binding changes. "
+                "One issue per PR. Comment on an issue before starting work on it.",
+                "path": "CONTRIBUTING.md",
             },
-            {"meta": "number", "main": "title", "sub": "why_fits"},
-            x=20,
-            y=20,
-            w=520,
+            f"{GH}/CONTRIBUTING.md",
+            key="contributing",
         )
-        pick = await self.call(
-            "ask_questions",
-            questions=[
-                {
-                    "text": "Pick one to create My issue",
-                    "why": "The top 3 of 5. The rest of the build waits for this.",
-                    "choices": [
-                        "#431 Python: Cursor.fetchmany() ignores size",
-                        "#409 Docs: examples for Cursor methods",
-                        "#415 Python: Row.keys() missing from the stub",
-                    ],
-                }
-            ],
+        await self.section("lumen", "What lumen is", "s", ("repo", None))
+        await self.section("lumen", "How a query travels", "m", ("flow", None))
+        await self.section(
+            "lumen",
+            "Build and run",
+            "m",
+            *[(c, None) for c in ("cargo build --release", "maturin develop", "make test")],
+            ("python examples/quickstart.py", None),
         )
-        self.reached("pick")
+        await self.section(
+            "lumen",
+            "Around the code",
+            "m",
+            ("Docs", "node"),
+            ("Tooling and CI", "node"),
+            ("contributing", None),
+        )
+        await self.say(
+            "lumen",
+            "lumen is mapped from above: seven areas, how a query travels through them, and how "
+            "to build it. Go into any area and I'll map its next layer.",
+        )
+        self.reached("root")
+
+    async def area(self):
         await self.person()
-        self.desk.answer(
-            self.user, pick["question_ids"][0], "#431 Python: Cursor.fetchmany() ignores size"
+        self.desk.enter(self.user, self.n["Python bindings"])
+        await self.heard("entered")
+        py = "Python bindings"
+        src = f"{GH}/bindings/python"
+        for title, short, count, unit, bars_ in (
+            ("Python API", "API", 2, "files", bars(0, 1)),
+            ("Rust wrapper", "Wrapper", 3, "files", bars(1, 0, 2)),
+            ("Tests", "Tests", 1, "file", bars(0, 0, 1)),
+            ("Build", "Build", 1, "file", bars(0)),
+        ):
+            await self.child(py, title, "code.part")
+            await self.profile(
+                title, src, short=short, count=count, count_unit=unit, activity=bars_
+            )
+        await self.change(
+            "Rust wrapper", ago(days=1), "@tkade changed cursor.rs", "@tkade", sha="9f2c1d4"
         )
-        await self.call("wait_for_user", timeout_s=1)
-        await self.my_issue()
-        # Attention lands: #377 got a PR (an outside change the agent recorded).
-        await self.call(
-            "set_cell", record=self.issue_ids[377], slot="has_pr", value=True, source=f"{REPO}#377"
+        await self.change("Rust wrapper", ago(days=3), "PR #402 merged", "@jlin", kind="pr")
+        await self.change("Tests", ago(days=3), "test_fetchall added", "@jlin", sha="402aa10")
+        # Files, as code references in their parts (file nodes come when you go in).
+        files = {
+            "__init__.py": ("Python API", "lumen/__init__.py", "py", "connect() and the module"),
+            "cursor.pyi": ("Python API", "lumen/cursor.pyi", "pyi", "the Cursor signature"),
+            "connection.rs": ("Rust wrapper", "src/connection.rs", "rs", "Connection, PyO3"),
+            "cursor.rs (ref)": ("Rust wrapper", "src/cursor.rs", "rs", "Cursor, PyO3"),
+            "test_cursor.py": ("Tests", "tests/python/test_cursor.py", "py", "cursor tests"),
+            "pyproject.toml": ("Build", "pyproject.toml", "toml", "maturin build"),
+        }
+        for key, (part, path, kind, role) in files.items():
+            name = key.removesuffix(" (ref)")
+            cells = {"path": f"bindings/python/{path}", "name": name, "kind": kind, "role": role}
+            if key == "cursor.rs (ref)":
+                cells |= {"changed_on_main": True, "change_note": "changed yesterday"}
+            await self.record(part, "code.code_reference", cells, f"{src}/{path}", key=key)
+        await self.record(
+            "lumen",
+            "code.outside",
+            {"title": "a program using lumen", "detail": "import lumen"},
+            f"{GH}/examples/quickstart.py",
+            key="program",
         )
-        await self.call(
-            "report_gap",
-            asked_for="diff view of PR #402",
-            missing="view",
-            words="I wanted to show PR #402's diff next to cursor.rs.",
-            did_instead="Linked the PR and summarised the change.",
-            node=self.nodes["My issue"],
-        )
-        self.reached("done")
-        self.reached("no_agent")
-
-    async def my_issue(self):
-        await self.build_node("My issue", 1040, 100)
-        await self.call(
-            "set_cell", record=self.issue_ids[431], slot="picked", value=True, source="self"
-        )
-        now = datetime.now(UTC)
-        issue = await self.record(
-            "My issue",
-            "contrib.issue",
+        # Connections in this layer, and leaving it.
+        await self.connect("code.calls", "Python API", "Rust wrapper", "calls (PyO3)")
+        await self.connect("code.checks", "Tests", "Python API", None)
+        await self.connect("code.builds", "Build", "Rust wrapper", "compiles (maturin)")
+        await self.connect("code.calls", "Rust wrapper", "Query layer", "next_rows(n)")
+        await self.connect("code.calls", "program", "Python API", "import lumen")
+        # The call path between files on the canvas.
+        await self.connect("code.calls", "program", "__init__.py", "import lumen")
+        await self.connect("code.uses", "__init__.py", "cursor.pyi", None)
+        await self.connect("code.calls", "cursor.pyi", "cursor.rs (ref)", "PyO3")
+        await self.connect("code.creates", "connection.rs", "cursor.rs (ref)", None)
+        await self.connect("code.checks", "test_cursor.py", "cursor.pyi", None)
+        # Material.
+        await self.record(
+            py,
+            "code.excerpt",
             {
-                "number": 431,
-                "title": "Python: Cursor.fetchmany() ignores the size argument",
-                "state": "open",
-                "byline": "#431 · open · by @jlin, 9 days ago",
-                "labels": "python, good first issue, no assignee",
-                "summary": "fetchmany(2) returns 100 rows: whatever arraysize is.\n"
-                "Two people confirmed it on 0.8.0 and 0.8.1.",
-                "maintainer": "@tkade",
-                "maintainer_reply": "Probably in the PyO3 wrapper; a test in "
-                "tests/python/test_cursor.py would be great.",
-                "replied_at": iso(now - timedelta(hours=2)),
-                "reply_gist": "2 h ago · suggests a test in test_cursor.py",
-                "url": "https://github.com/lumen-db/lumen/issues/431",
+                "title": "README",
+                "text": "lumen's Python package follows PEP 249 (DB-API 2.0): connect(), "
+                "cursors, execute(), fetchone(), fetchmany(size), fetchall().",
+                "path": "bindings/python/README.md",
             },
-            f"{REPO}#431",
+            f"{src}/README.md",
+            key="readme",
         )
-        excerpt = "\n".join(
+        await self.record(
+            py,
+            "code.excerpt",
+            {
+                "title": "CONTRIBUTING",
+                "text": "Binding changes need make test-python. Add a test next to "
+                "tests/python/test_cursor.py for cursor changes.",
+                "path": "CONTRIBUTING.md",
+            },
+            f"{GH}/CONTRIBUTING.md",
+            key="contrib_py",
+        )
+        await self.section(
+            py,
+            "Python API",
+            "m",
+            ("program", None),
+            ("__init__.py", "file"),
+            ("cursor.pyi", "file"),
+        )
+        await self.section(
+            py, "Rust wrapper", "m", ("cursor.rs (ref)", "file"), ("connection.rs", "file")
+        )
+        await self.section(py, "Tests", "s", ("test_cursor.py", "file"))
+        await self.section(py, "Build", "s", ("pyproject.toml", "file"))
+        await self.section(py, "Calls", "s", ("Query layer", "stub"))
+        await self.section(py, "Material", "m", ("readme", None), ("contrib_py", None))
+        await self.call("set_node", node=self.n[py], explored="mapped")
+        await self.say(
+            py,
+            "Python bindings: four parts. Calls go from the Python API through the PyO3 wrapper to the Query layer.",
+        )
+        self.reached("area")
+
+    async def contribute(self):
+        await self.person()
+        asked = self.desk.send_message(self.user, self.space, "I want to contribute")["message_id"]
+        await self.heard("message")
+        issues = [
+            ("Python bindings", 431, "fetchmany ignores size", "cursor.rs (ref)"),
+            ("Python bindings", 440, "cursor.pyi: fetchmany size is not Optional", "cursor.pyi"),
+            ("Python bindings", 436, "connection.rs: close() twice raises", "connection.rs"),
+            ("Python bindings", 444, "test_cursor.py: no test for arraysize", "test_cursor.py"),
+            ("Python bindings", 447, "Cursor.description is empty before execute", None),
+            ("Python bindings", 449, "rowcount is -1 after executemany", None),
+            ("Docs", 452, "Quickstart: typo in connect()", None),
+            ("Docs", 455, "API reference: fetchmany is missing", None),
+            ("Docs", 456, "Explain WAL mode", None),
+            ("Docs", 458, "Python install page is out of date", None),
+            ("Node bindings", 461, "Node: types for Cursor", None),
+        ]
+        for area, number, title, file in issues:
+            cells = {
+                "number": number,
+                "title": title,
+                "state": "open",
+                "labels": "good first issue",
+                "url": f"https://github.com/lumen-db/lumen/issues/{number}",
+            }
+            if number == 431:
+                cells |= {
+                    "byline": "#431 · opened 5 d ago by @mira",
+                    "summary": "fetchmany(2) returns 100 rows.",
+                    "maintainer": "@tkade",
+                    "maintainer_reply": "size should win over arraysize, per PEP 249",
+                    "why_fits": "Python, one Rust file, about a weekend",
+                }
+            rid = await self.record(area, "code.issue", cells, f"{GH}#{number}", key=f"#{number}")
+            target = self.end(file) if file else self.end(area)
+            await self.call(
+                "link",
+                kind="code.touches",
+                from_end={"type": "record", "id": rid},
+                to_end=target,
+                source=f"{GH}#{number}",
+            )
+        await self.call(
+            "add_widget",
+            title="Issues",
+            icon="issues",
+            view="list",
+            binding={
+                "query": {
+                    "node": self.space,
+                    "descendants": True,
+                    "shape": "code.issue",
+                    "where": {"state": "open"},
+                }
+            },
+            config={"main": "title", "meta": "number"},
+            badge="count",
+            overlay={"link_kind": "code.touches", "tag": "#{number}", "badge": "{n} issue{s}"},
+            in_reply_to=asked,
+        )
+        await self.say(
+            "lumen",
+            "I added an Issues widget to the right rail. It shows open issues next to the code "
+            "they touch. For Python and a weekend, the best fits are in Python bindings: "
+            "6 good first issues. Docs has 4.",
+            reply_to=asked,
+        )
+        self.reached("contribute")
+
+    async def wrapper(self):
+        await self.person()
+        self.desk.enter(self.user, self.n["Rust wrapper"])
+        await self.heard("entered")
+        src = f"{GH}/bindings/python/src"
+        for title, lines, changed in (
+            ("connection.rs", 96, False),
+            ("cursor.rs", 212, True),
+            ("types.rs", 140, False),
+        ):
+            await self.child("Rust wrapper", title, "code.file")
+            await self.profile(
+                title,
+                f"{src}/{title}",
+                count=lines,
+                count_unit="lines",
+                changed=changed,
+                change_note="yesterday" if changed else None,
+                summary="The Python Cursor, written in Rust with PyO3 · 212 lines · fetchone, "
+                "fetchmany, fetchall"
+                if title == "cursor.rs"
+                else None,
+            )
+        await self.connect("code.creates", "connection.rs", "cursor.rs", "cursor()")
+        await self.connect("code.uses", "cursor.rs", "types.rs", "to_py()")
+        await self.connect("code.calls", "cursor.rs", "Query layer", "next_rows(n)")
+        await self.change(
+            "cursor.rs", ago(days=1), "@tkade changed cursor.rs", "@tkade", sha="9f2c1d4"
+        )
+        await self.change(
+            "cursor.rs", ago(days=3), "PR #402 merged: fetchall", "@jlin", kind="pr", sha="402aa10"
+        )
+        await self.change(
+            "cursor.rs", ago(days=40), "cursor: arraysize property", "@mira", sha="1b7e0c3"
+        )
+        await self.change(
+            "cursor.rs", ago(days=95), "cursor: first PyO3 version", "@tkade", sha="0e44a21"
+        )
+        await self.section(
+            "Rust wrapper",
+            "Files",
+            "m",
+            ("connection.rs", "file"),
+            ("cursor.rs", "file"),
+            ("types.rs", "file"),
+        )
+        await self.call("set_node", node=self.n["Rust wrapper"], explored="mapped")
+        self.reached("wrapper")
+
+    async def file(self):
+        await self.person()
+        self.desk.enter(self.user, self.n["cursor.rs"])
+        await self.heard("entered")
+        src = f"{GH}/bindings/python/src/cursor.rs"
+        for title in (
+            "struct Cursor",
+            "fn fetchone",
+            "fn fetchmany",
+            "fn next_batch",
+            "fn fetchall",
+        ):
+            await self.child("cursor.rs", title, "code.item", explored="mapped")
+        await self.profile("fn fetchall", src, changed=True, change_note="yesterday")
+        for caller in ("fn fetchone", "fn fetchmany", "fn fetchall"):
+            await self.connect("code.calls", caller, "fn next_batch", "calls", src)
+        await self.connect("code.uses", "fn fetchmany", "struct Cursor", "reads arraysize", src)
+        await self.connect("code.calls", "fn next_batch", "Query layer", "next_rows(n)", src)
+        await self.connect("code.calls", "cursor.pyi", "fn fetchmany", "fetchmany()", src)
+        code = "\n".join(
             [
+                "    /// Fetch the next set of rows (PEP 249).",
                 "    #[pyo3(signature = (size=None))]",
-                "    fn fetchmany(&mut self, size: Option<usize>) -> PyResult<Vec<Row>> {",
-                "        let mut out = Vec::new();",
+                "    fn fetchmany(&mut self, py: Python<'_>, size: Option<usize>)",
+                "        -> PyResult<Vec<PyObject>> {",
+                "        let mut rows = Vec::new();",
                 "        let n = self.arraysize;",
-                "        while out.len() < n {",
-                "            match self.inner.next_row()? {",
-                "                Some(row) => out.push(Row::from(row)),",
+                "        while rows.len() < n {",
+                "            match self.next_batch(py)? {",
+                "                Some(batch) => rows.extend(batch),",
                 "                None => break,",
                 "            }",
                 "        }",
-                "        Ok(out)",
+                "        rows.truncate(n);",
+                "        Ok(rows)",
                 "    }",
             ]
         )
-        files = [
+        await self.record(
+            "cursor.rs",
+            "code.code_reference",
             {
                 "path": "bindings/python/src/cursor.rs",
                 "name": "cursor.rs",
+                "symbol": "Cursor::fetchmany",
+                "excerpt": code,
+                "excerpt_start": 136,
+                "hot_line": 141,
+                "line": 138,
                 "kind": "rs",
-                "role": "fetchmany, around line 140 · where the bug is",
-                "symbol": "fetchmany",
-                "line": 140,
-                "excerpt": excerpt,
-                "excerpt_start": 139,
-                "hot_line": 142,
-                "changed_on_main": True,
-                "change_note": "commit 9f2c1d · lines 108–112",
-                "url": "https://github.com/lumen-db/lumen/blob/main/bindings/python/src/cursor.rs",
             },
+            src,
+            key="code",
+        )
+        await self.record(
+            "cursor.rs",
+            "code.code_reference",
             {
                 "path": "bindings/python/lumen/cursor.pyi",
                 "name": "cursor.pyi",
+                "line": 41,
+                "excerpt": "def fetchmany(self, size: int | None = None) -> list[Row]: ...",
+                "excerpt_start": 41,
                 "kind": "pyi",
-                "role": "type stub · says size: int | None = None",
             },
-            {
-                "path": "tests/python/test_cursor.py",
-                "name": "test_cursor.py",
-                "kind": "py",
-                "role": "Cursor tests · 14 tests, none for size",
-            },
-        ]
-        refs = []
-        for f in files:
-            refs.append(
-                await self.record("My issue", "contrib.code_reference", f, f"{REPO}/{f['path']}")
-            )
-        # The agent's reading of line 142, worked out from the excerpt: marked derived.
-        await self.call(
-            "set_cell",
-            record=refs[0],
-            slot="reading",
-            value="Line 142 reads self.arraysize; size is never read.",
-            source="self",
-            derived_from=[{"record": refs[0], "slot": "excerpt"}],
+            f"{GH}/bindings/python/lumen/cursor.pyi",
+            key="signature",
         )
-        related = [
-            await self.record(
-                "My issue",
-                "contrib.pull_request",
-                {
-                    "number": 402,
-                    "title": "fetchall returns every row after a partial fetch",
-                    "state": "merged",
-                    "relation": "same file · a pattern to copy: one branch plus one test",
-                },
-                f"{REPO}#402",
-            ),
-            await self.record(
-                "My issue",
-                "contrib.issue",
-                {
-                    "number": 388,
-                    "title": "fetchone after close() raises the wrong error",
-                    "state": "closed",
-                    "why_fits": "same class · shows how errors are raised to Python",
-                },
-                f"{REPO}#388",
-            ),
-        ]
-        steps = [
-            (
-                "Claim it: comment on #431 that you are taking it",
-                "you post this · Conjury never writes to GitHub",
-            ),
-            ("Reproduce: fetchmany(2) on a 100-row table", "expect 2 rows; today it returns 100"),
-            (
-                "Write a failing test in tests/python/test_cursor.py",
-                "copy the shape of the test in PR #402",
-            ),
-            ("Fix fetchmany in cursor.rs", "read size, fall back to arraysize"),
-            ("Run make test-python", "the whole Python suite, not just your test"),
-            ("Update the stub in lumen/cursor.pyi", "only if the signature changes"),
-            (
-                "Sign off (git commit -s) and open the PR",
-                "you open it, or Claude Code after you confirm",
-            ),
-        ]
-        self.steps = []
-        for i, (title, detail) in enumerate(steps):
-            self.steps.append(
-                await self.record(
-                    "My issue",
-                    "contrib.plan_step",
-                    {"title": title, "detail": detail, "position": i, "done": False},
-                    f"{REPO}/CONTRIBUTING.md",
-                )
-            )
-        await self.call(
-            "link",
-            kind="contrib.related",
-            from_end={"type": "record", "id": related[0]},
-            to_end={"type": "record", "id": refs[0]},
-            source=f"{REPO}#402",
-        )
-        await self.widget(
-            "My issue",
-            "card",
-            "The issue",
-            {"records": [issue]},
-            {
-                "meta": "byline",
-                "main": "title",
-                "badge": "labels",
-                "body": "summary",
-                "quote": "maintainer_reply",
-            },
-            x=20,
-            y=20,
-            w=420,
-        )
-        await self.widget(
-            "My issue",
-            "map",
-            "Code map",
-            {"records": refs},
-            {
-                "main": "path",
-                "sub": "role",
-                "badge": "kind",
-                "code": "excerpt",
-                "hot_line": "hot_line",
-            },
-            x=460,
-            y=20,
-            w=420,
-        )
-        await self.widget(
-            "My issue",
-            "checklist",
-            "Plan",
-            {
-                "query": {
-                    "node": self.nodes["My issue"],
-                    "shape": "contrib.plan_step",
-                    "order_by": "position",
-                }
-            },
-            {"main": "title", "sub": "detail", "done": "done"},
-            x=900,
-            y=20,
-            w=440,
-        )
-        await self.widget(
-            "My issue",
-            "list",
-            "Related",
-            {"records": related},
-            {"meta": "number", "main": "title", "sub": "relation", "badge": "state"},
-            x=20,
-            y=470,
-            w=420,
-        )
-        await self.widget(
-            "My issue",
-            "notes",
-            "Notes",
-            {"query": {"node": self.nodes["My issue"], "shape": "core.note"}},
-            {"main": "title", "sub": "body"},
-            x=460,
-            y=360,
-            w=420,
-        )
-        self.store.apply(
-            self.user,
-            self.space,
-            [
-                O.CreateRecord(
-                    op="create_record",
-                    node=self.nodes["My issue"],
-                    shape="core.note",
-                    cells={
-                        "title": "Check if size=None and size=0 behave like sqlite3 before writing "
-                        "the fix."
-                    },
-                )
-            ],
-        )
-        # The node chat the preview shows.
-        await self.say(
-            "My issue",
-            "@tkade points at the PyO3 wrapper. In cursor.rs, fetchmany "
-            "reads self.arraysize and never looks at size (line 142).",
-            source=f"{REPO}/bindings/python/src/cursor.rs",
-        )
-        asked = self.person_says("My issue", "Is this really a weekend fix?")
-        await self.act(
-            "My issue",
-            "Read bindings/python/src/cursor.rs, lines 120–170",
-            "Read PR #402 (merged, same file)",
-            source=f"{REPO}/bindings/python/src/cursor.rs",
-        )
-        await self.say(
-            "My issue",
-            "Yes. It is one branch in fetchmany plus a test. PR #402 did the "
-            "same for fetchall, so you can copy its shape. The plan is in "
-            "this node; nothing is ticked yet.",
-            reply_to=asked,
-        )
-        await self.say(
-            "Getting started",
-            "Build with maturin develop inside bindings/python, then "
-            "run make test-python from the repo root. Commit with "
-            "git commit -s.",
-            source=f"{REPO}/CONTRIBUTING.md",
-        )
-
-    async def working(self):
-        self.person_ticks(self.steps[0], "comment posted by you on GitHub")
-        for i, note in (
-            (1, "got 100 rows"),
-            (2, "test_fetchmany_respects_size fails, as expected"),
-            (3, "1 line changed; your new test passes"),
-        ):
-            await self.call(
-                "set_cell", record=self.steps[i], slot="done", value=True, source="self"
-            )
-            await self.call(
-                "set_cell", record=self.steps[i], slot="done_note", value=note, source="self"
-            )
-        await self.act("My issue", "Running make test-python · 212 tests so far")
         await self.record(
-            "My issue",
-            "core.note",
-            {"title": "size=0 returns [] in sqlite3, and @tkade agreed. Added a case to the test."},
-            "url:https://docs.python.org/3/library/sqlite3.html",
+            "cursor.rs",
+            "code.outside",
+            {"title": "a program using lumen", "detail": "rows = cur.fetchmany(2)"},
+            f"{GH}/examples/quickstart.py",
+            key="caller",
         )
-        for asked_for, missing, words, instead in [
-            (
-                "CODEOWNERS parsing",
-                "expr",
-                "I wanted to say who owns bindings/ from CODEOWNERS.",
-                "Wrote 'missing: no CODEOWNERS entry' on the file.",
-            ),
-            (
-                "post the claim comment on #431",
-                "write",
-                "You asked me to comment on #431 to claim it.",
-                "Drafted the comment in the chat for you to post.",
-            ),
-            (
-                "streaming test output",
-                "view",
-                "I wanted to show make test-python's output as it runs.",
-                "Logged the running step as an action line.",
-            ),
-            (
-                "maintainer reply speed",
-                "expr",
-                "I wanted to rank issues by how fast @tkade replies.",
-                "Used 'maintainer active this week' instead.",
-            ),
-        ]:
-            await self.call(
-                "report_gap",
-                asked_for=asked_for,
-                missing=missing,
-                words=words,
-                did_instead=instead,
-                node=self.nodes["My issue"],
-            )
-        # A guide item written twice: the agent asks you to delete the copy.
-        copy = await self.record(
-            "Getting started",
-            "contrib.guide",
-            {
-                "title": "Run make test-python",
-                "kind": "command",
-                "detail": "the whole Python suite, from the repo root",
-            },
-            f"{REPO}/CONTRIBUTING.md",
-        )
-        await self.call(
-            "request_delete",
-            target_type="record",
-            target_id=copy,
-            reason="A copy of 'Run make test-python' in Getting started.",
-            source="self",
-        )
-        # Two undesigned views: a metric on the root, a table of the candidates.
-        await self.widget(
-            "lumen",
-            "metric",
-            "Plan steps done",
-            {"query": {"node": self.nodes["My issue"], "shape": "contrib.plan_step"}},
-            {"done": "done"},
-            x=20,
-            y=300,
-            w=240,
-            h=120,
-        )
-        await self.widget(
-            "Candidate issues",
-            "table",
-            "All five, by rank",
-            {
-                "query": {
-                    "node": self.nodes["Candidate issues"],
-                    "shape": "contrib.issue",
-                    "order_by": "rank",
-                }
-            },
-            {"meta": "number", "main": "title", "sub": "why_fits", "badge": "state"},
-            x=560,
-            y=20,
-            w=640,
-        )
-        self.reached("working")
-
-    async def more(self):
-        asked = self.person_says(
-            "lumen", "Also map the Node bindings. I might do a second fix there after #431."
-        )
-        await self.call("wait_for_user", timeout_s=1)
-        await self.act(
-            "lumen",
-            "Read bindings/node/ · 9 files",
-            "Checked the outline: no Node bindings",
-            source=f"{REPO}/bindings/node",
-        )
-        await self.say(
-            "lumen",
-            "That is a new node, so it needs your approval first. Here is the "
-            "addition. I won't write anything until you approve it.",
-            reply_to=asked,
-        )
-        out = await self.call(
-            "propose_outline",
-            kind="addition",
-            items=[
-                {
-                    "title": "Node bindings",
-                    "reason": "you asked for it just now, for a second fix after #431.",
-                    "contents": "Main files and how each maps to the Rust core · about 9 records",
-                    "sources": [f"{REPO}/bindings/node"],
-                }
-            ],
-        )
-        self.reached("more")
-        self.desk.approve(self.user, out["outline"]["id"], [], {})
-        await self.call("wait_for_user", timeout_s=1)
-        self.outline_items["Node bindings"] = out["outline"]["items"][0]["id"]
-        await self.build_node("Node bindings", 360, 320)
-        await self.act("lumen", "Created node Node bindings")
-        self.reached("more_approved")
-
-    async def refused_write(self):
-        await self.refused("create_node", title="Query planner")
-        self.reached("refused")
+        await self.connect("code.calls", "caller", "signature", "fetchmany(2)")
+        await self.connect("code.calls", "signature", "code", "PyO3")
+        await self.connect("code.checks", "test_cursor.py", "code", "checks only the default size")
+        await self.connect("code.calls", "code", "Query layer", "Executor::next_rows")
+        await self.section("cursor.rs", "cursor.rs · lines 136–150", "l", ("code", "code"))
+        await self.section("cursor.rs", "Called from", "m", ("signature", "card"), ("caller", None))
+        await self.section("cursor.rs", "Checked by", "s", ("test_cursor.py", "file"))
+        await self.section("cursor.rs", "Calls", "s", ("Query layer", "stub"))
+        await self.call("set_node", node=self.n["cursor.rs"], explored="mapped")
+        self.reached("file")
 
 
 def play(db: str, stage: str, pace: float, start_delay: float = 0.0) -> int:
     settings = load_settings()
     store = Store(db)
     register_blocks(store)
-    run = Run(store, settings, stage, pace)
+    target = "file" if stage == "no_agent" else stage
+    run = Run(store, settings, target, pace)
     with contextlib.suppress(Played):
         anyio.run(run.play, start_delay)
-    if stage == "disconnected":
-        # The agent was last seen long ago: presence lapses mid-build.
-        with store.atomic():
-            store._x("UPDATE agent_connections SET last_seen = 1 WHERE id = ?", (run.conn.id,))
     if stage == "no_agent":
         run.connections.remove(run.user, run.conn.id)
     store.close()
@@ -925,7 +731,7 @@ def play(db: str, stage: str, pace: float, start_delay: float = 0.0) -> int:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--db", required=True)
-    parser.add_argument("--stages", default="done", help="comma-separated; see the module doc")
+    parser.add_argument("--stages", default="file", help="comma-separated; see the module doc")
     parser.add_argument("--pace", type=float, default=0.0, help="seconds between agent calls")
     parser.add_argument(
         "--start-delay",

@@ -9,6 +9,7 @@ import pytest
 from conftest import V1, V2, Agent, make_client, settings
 from conjury import views
 from conjury.kernel import Store
+from conjury.kernel import ops as O
 
 GS = {"title": "Getting started", "reason": "How to build and test."}
 MINE = {"title": "My issue", "reason": "The pick.", "deferred": True}
@@ -17,9 +18,12 @@ MINE = {"title": "My issue", "reason": "The pick.", "deferred": True}
 def built(agent: Agent) -> tuple[int, dict]:
     outline = agent.outline([GS, MINE])
     agent.approve(outline["id"])
-    node = agent.call("create_node", outline_item=outline["items"][0]["id"], x=20, y=40)["created"][
-        0
-    ]
+    node = agent.call("create_node", outline_item=outline["items"][0]["id"])["created"][0]
+    agent.space.apply(
+        O.Place(
+            op="place", canvas=agent.space.id, target=O.Endpoint(type="node", id=node), x=20, y=40
+        )
+    )
     return node, outline
 
 
@@ -28,7 +32,7 @@ def test_canvas_cards_ghosts_widgets_and_signals(agent):
     agent.call(
         "create_record",
         node=node,
-        shape="contrib.guide",
+        shape="code.guide",
         cells={"title": "Commits must be signed off", "important": True, "detail": "git commit -s"},
         source="github:lumen-db/lumen/CONTRIBUTING.md",
     )
@@ -36,21 +40,19 @@ def test_canvas_cards_ghosts_widgets_and_signals(agent):
         agent.call(
             "create_record",
             node=node,
-            shape="contrib.plan_step",
+            shape="code.plan_step",
             cells={"title": f"Step {i}", "done": i == 0},
             source="self",
         )
     agent.call(
-        "place",
-        canvas=node,
-        x=0,
-        y=0,
-        widget={
-            "view": "checklist",
-            "title": "Plan",
-            "binding": {"query": {"node": node, "shape": "contrib.plan_step"}},
-            "config": {"main": "title", "done": "done"},
-        },
+        "add_widget",
+        scope="layer",
+        node=node,
+        icon="plan",
+        view="checklist",
+        title="Plan",
+        binding={"query": {"node": node, "shape": "code.plan_step"}},
+        config={"main": "title", "done": "done"},
     )
     root = views.canvas(agent.store, agent.desk, agent.user, agent.space.id)
     card = root["children"][0]
@@ -66,8 +68,8 @@ def test_canvas_cards_ghosts_widgets_and_signals(agent):
     assert card["signals"][0]["tainted"] is True
     assert card["signals"][0]["sources"] == ["github:lumen-db/lumen/CONTRIBUTING.md"]
     counts = {c["shape"]: c for c in card["counts"]}
-    assert (counts["contrib.plan_step"]["n"], counts["contrib.plan_step"]["done"]) == (3, 1)
-    assert counts["contrib.plan_step"]["many"] == "plan steps"
+    assert (counts["code.plan_step"]["n"], counts["code.plan_step"]["done"]) == (3, 1)
+    assert counts["code.plan_step"]["many"] == "plan steps"
     # The deferred item is a dashed, approved-but-not-built card on the root.
     assert [(g["title"], g["state"], g["deferred"]) for g in root["ghosts"]] == [
         ("My issue", "approved", True)
@@ -76,7 +78,7 @@ def test_canvas_cards_ghosts_widgets_and_signals(agent):
     inside = views.canvas(agent.store, agent.desk, agent.user, node)
     widget = inside["widgets"][0]
     assert (widget["config"], len(widget["records"])) == ({"main": "title", "done": "done"}, 3)
-    assert widget["placement"]["target"]["type"] == "widget"
+    assert widget["placement"] is None  # widgets live in the rails now
     assert any(r["signals"] for r in inside["widgets"][0]["records"]) is False
 
 
@@ -117,7 +119,7 @@ def test_status_summary_is_the_root_records_lines(agent):
     agent.call(
         "create_record",
         node=agent.space.id,
-        shape="contrib.repository",
+        shape="code.repository",
         cells={"name": "lumen", "lines": "An embedded database.\nAbout 180 open issues."},
         source="github:lumen-db/lumen/README.md",
     )
@@ -132,7 +134,7 @@ def test_record_history(agent):
     rid = agent.call(
         "create_record",
         node=node,
-        shape="contrib.plan_step",
+        shape="code.plan_step",
         cells={"title": "Claim it"},
         source="self",
     )["created"][0]
@@ -188,54 +190,29 @@ def test_stream_route_and_permissions():
 
 def test_widget_config_is_checked(agent):
     node, _ = built(agent)
-    assert "validation error" in agent.fails(
-        "place",
-        canvas=node,
-        x=0,
-        y=0,
-        widget={
-            "view": "list",
-            "title": "x",
-            "binding": {"query": {"node": node}},
-            "config": {"main": "Not A Slot"},
-        },
-    )
-    assert "validation error" in agent.fails(
-        "place",
-        canvas=node,
-        x=0,
-        y=0,
-        widget={
-            "view": "list",
-            "title": "x",
-            "binding": {"query": {"node": node}},
-            "config": {"colour": "title"},
-        },
-    )
+    for config in ({"main": "Not A Slot"}, {"colour": "title"}):
+        assert "validation error" in agent.fails(
+            "add_widget",
+            icon="list",
+            view="list",
+            title="x",
+            binding={"query": {"node": node}},
+            config=config,
+        )
 
 
 def test_shapes_carry_labels(client):
     shapes = {s["key"]: s for s in client.get("/api/shapes").json()}
-    assert shapes["contrib.code_reference"]["label"] == {"one": "file", "many": "files"}
+    assert shapes["code.code_reference"]["label"] == {"one": "file", "many": "files"}
 
 
-def test_a_g2_database_is_migrated(tmp_path):
-    path = str(tmp_path / "g2.db")
-    store = Store(path)
-    store.close()
+def test_an_older_database_is_refused(tmp_path):
+    path = str(tmp_path / "g3.db")
+    Store(path).close()
     db = sqlite3.connect(path)
-    db.execute("ALTER TABLE widgets DROP COLUMN config")
-    db.execute("PRAGMA user_version = 2")
+    db.execute("PRAGMA user_version = 3")
     db.commit()
     db.close()
-    store = Store(path)
-    cols = [r[1] for r in store._all("PRAGMA table_info(widgets)")]
-    assert "config" in cols
-    store.close()
-    db = sqlite3.connect(path)
-    db.execute("PRAGMA user_version = 1")
-    db.commit()
-    db.close()
-    with pytest.raises(RuntimeError, match="older Conjury"):
+    with pytest.raises(RuntimeError, match=r"older Conjury \(schema 3\).*conjury\.db\.v3"):
         Store(path)
     assert settings()  # keep the import used

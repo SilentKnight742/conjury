@@ -41,9 +41,11 @@ from pydantic import BaseModel, ConfigDict
 from . import ops as O
 from .model import (
     CORE_LINK_KINDS,
+    CORE_NODE,
     CORE_SHAPES,
     InvalidValue,
     LinkKind,
+    NodeKind,
     Shape,
     Slot,
     check_value,
@@ -75,6 +77,8 @@ CREATE TABLE IF NOT EXISTS nodes (
     space_id      INTEGER NOT NULL,
     parent_id     INTEGER REFERENCES nodes(id),
     title         TEXT NOT NULL,
+    kind          TEXT NOT NULL DEFAULT 'core.node',
+    explored      TEXT NOT NULL DEFAULT 'mapped' CHECK (explored IN ('light', 'mapped')),
     created_event INTEGER NOT NULL,
     created_at    INTEGER NOT NULL
 );
@@ -126,6 +130,7 @@ CREATE TABLE IF NOT EXISTS links (
     to_type    TEXT NOT NULL,
     to_id      INTEGER NOT NULL,
     to_slot    TEXT NOT NULL DEFAULT '',
+    label      TEXT,
     source     TEXT,
     tainted    INTEGER NOT NULL DEFAULT 0,
     mark       TEXT CHECK (mark IN ('outside', 'derived', 'agent')),
@@ -136,6 +141,25 @@ CREATE TABLE IF NOT EXISTS links (
 CREATE INDEX IF NOT EXISTS links_from ON links (from_type, from_id);
 CREATE INDEX IF NOT EXISTS links_to ON links (to_type, to_id);
 
+-- A dotted region on a node's canvas. Temporary sections hold a widget's
+-- result and go with it.
+CREATE TABLE IF NOT EXISTS sections (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    space_id      INTEGER NOT NULL,
+    canvas_id     INTEGER NOT NULL REFERENCES nodes(id),
+    title         TEXT NOT NULL,
+    x INTEGER NOT NULL, y INTEGER NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL,
+    temporary     INTEGER NOT NULL DEFAULT 0,
+    widget_id     INTEGER,
+    created_event INTEGER NOT NULL,
+    event_id      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sections_canvas ON sections (canvas_id);
+
+-- Where something sits on a canvas. Without a section: a child node on its
+-- parent's map, or (G3) a record or widget on its node. With a section: a
+-- canvas object (any node or record of the space, drawn as `view`), at x, y
+-- relative to the section.
 CREATE TABLE IF NOT EXISTS placements (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     space_id    INTEGER NOT NULL,
@@ -145,12 +169,16 @@ CREATE TABLE IF NOT EXISTS placements (
     x INTEGER NOT NULL, y INTEGER NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL,
     layer       INTEGER NOT NULL DEFAULT 0,
     section     TEXT,
+    section_id  INTEGER REFERENCES sections(id),
+    view        TEXT,
     event_id    INTEGER NOT NULL,
-    UNIQUE (canvas_id, target_type, target_id)
+    UNIQUE (canvas_id, target_type, target_id, section_id)
 );
+CREATE INDEX IF NOT EXISTS placements_section ON placements (section_id);
 
 -- A widget: a view (from the kit) bound to a query or to chosen records,
--- shown on its node's canvas through a placement.
+-- with a scope (where it is available) and a rail icon. (G3 also placed
+-- widgets on canvases.)
 CREATE TABLE IF NOT EXISTS widgets (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     space_id      INTEGER NOT NULL,
@@ -159,6 +187,15 @@ CREATE TABLE IF NOT EXISTS widgets (
     title         TEXT NOT NULL,
     binding       TEXT NOT NULL,
     config        TEXT NOT NULL DEFAULT '{}',
+    scope         TEXT NOT NULL DEFAULT 'layer'
+                  CHECK (scope IN ('universal', 'layer', 'resource')),
+    layer_kind    TEXT,
+    resource_type TEXT,
+    resource_id   INTEGER,
+    icon          TEXT NOT NULL DEFAULT 'list',
+    badge         TEXT,
+    overlay       TEXT,
+    asked_in      INTEGER,
     created_event INTEGER NOT NULL,
     event_id      INTEGER NOT NULL
 );
@@ -189,7 +226,7 @@ CREATE INDEX IF NOT EXISTS event_nodes_node ON event_nodes (node_id, event_id);
 """
 
 # Bumped when a table changes in a way CREATE IF NOT EXISTS cannot apply.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 ABILITIES = {"view": ("view", "edit", "own"), "edit": ("edit", "own"), "own": ("own",)}
 
@@ -261,8 +298,12 @@ _OP_MODELS: dict[str, type[BaseModel]] = {
     "delete_record": O.DeleteRecord,
     "link": O.Link,
     "unlink": O.Unlink,
+    "set_node": O.SetNode,
     "place": O.Place,
     "unplace": O.Unplace,
+    "create_section": O.CreateSection,
+    "move_section": O.MoveSection,
+    "delete_section": O.DeleteSection,
     "create_widget": O.CreateWidget,
     "update_widget": O.UpdateWidget,
     "delete_widget": O.DeleteWidget,
@@ -336,12 +377,20 @@ class Store:
         self._depth = 0
         self._clock = clock or (lambda: int(time.time() * 1000))
         self._link_kinds: dict[str, LinkKind] = {}
+        self._node_kinds: dict[str, NodeKind] = {CORE_NODE.key: CORE_NODE}
         # Shapes a query skips unless it names them (the agent conversation).
         self.hidden_shapes: set[str] = set()
         # Display names per shape key: {"one": "issue", "many": "issues"}.
         self.shape_labels: dict[str, dict[str, str]] = {}
         # Attention rules declared by mods (see conjury.attention).
         self.attention_rules: list = []
+        # Layer blocks declared by mods (see conjury.layers): the shape of a
+        # node's profile record, of repo changes (the pulse), the left-rail
+        # widgets per layer kind, and each shape's default canvas view.
+        self.profile_shapes: set[str] = set()
+        self.change_shapes: set[str] = set()
+        self.widget_templates: list[dict] = []
+        self.default_views: dict[str, str] = {}
         for mod, name, slots in CORE_SHAPES:
             self.register_shape(mod, name, slots)
         for kind in CORE_LINK_KINDS:
@@ -355,14 +404,10 @@ class Store:
         tables = self._db.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'nodes'"
         ).fetchone()[0]
-        if tables and version == 2:
-            # G2 -> G3: widgets gained a field map.
-            self._db.execute("ALTER TABLE widgets ADD COLUMN config TEXT NOT NULL DEFAULT '{}'")
-            version = SCHEMA_VERSION
         if tables and version != SCHEMA_VERSION:
             raise RuntimeError(
-                "This database was made by an older Conjury (G1). Rename it "
-                "(for example to conjury.db.g1) and start again; it is not migrated."
+                f"This database was made by an older Conjury (schema {version}). Rename it "
+                f"(for example to conjury.db.v{version}) and start again; it is not migrated."
             )
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -426,6 +471,18 @@ class Store:
 
     def register_link_kind(self, kind: LinkKind):
         self._link_kinds[kind.key] = kind
+
+    def register_node_kind(self, kind: NodeKind):
+        self._node_kinds[kind.key] = kind
+
+    def link_kind(self, key: str) -> LinkKind | None:
+        return self._link_kinds.get(key)
+
+    def node_kind(self, key: str) -> NodeKind | None:
+        return self._node_kinds.get(key)
+
+    def node_kinds(self) -> list[dict]:
+        return [k.public() for k in sorted(self._node_kinds.values(), key=lambda k: k.key)]
 
     @staticmethod
     def _shape(row) -> Shape:
@@ -830,9 +887,23 @@ class Store:
             }
         )
 
+    def _kind(self, key: str) -> NodeKind:
+        kind = self._node_kinds.get(key)
+        if kind is None:
+            raise _Refuse("node.kind_unknown", f"no node kind {key}")
+        return kind
+
+    def _check_nesting(self, kind: NodeKind, parent_kind: str | None):
+        if not kind.allows_parent(parent_kind):
+            where = f"inside a {parent_kind}" if parent_kind else "at the root"
+            raise _Refuse("node.kind_nesting", f"a {kind.key} cannot sit {where}")
+
     def _op_create_node(self, run: _Run, op: O.CreateNode):
         parent = self._node(run, op.parent)
+        kind = self._kind(op.kind or CORE_NODE.key)
+        self._check_nesting(kind, parent["kind"])
         self._may_write(run, parent["id"])
+        explored = op.explored or "mapped"
         node_id = self._insert(
             run,
             "nodes",
@@ -840,6 +911,8 @@ class Store:
                 "space_id": run.space_id,
                 "parent_id": parent["id"],
                 "title": op.title,
+                "kind": kind.key,
+                "explored": explored,
                 "created_event": run.event_id,
                 "created_at": run.now,
             },
@@ -847,8 +920,37 @@ class Store:
         self._new_ref(run, op.ref, "node", node_id)
         run.touched.update((node_id, parent["id"]))
         run.resolved.append(
-            {"op": "create_node", "id": node_id, "parent": parent["id"], "title": op.title}
+            {
+                "op": "create_node",
+                "id": node_id,
+                "parent": parent["id"],
+                "title": op.title,
+                "kind": kind.key,
+                "explored": explored,
+            }
         )
+
+    def _op_set_node(self, run: _Run, op: O.SetNode):
+        node = self._node(run, op.node)
+        self._may_write(run, node["id"])
+        resolved: dict[str, Any] = {"op": "set_node", "node": node["id"]}
+        if op.kind is not None:
+            kind = self._kind(op.kind)
+            parent_kind = None
+            if node["parent_id"] is not None:
+                parent_kind = self._one(
+                    "SELECT kind FROM nodes WHERE id = ?", (node["parent_id"],)
+                )["kind"]
+            self._check_nesting(kind, parent_kind)
+            for child in self._all("SELECT kind FROM nodes WHERE parent_id = ?", (node["id"],)):
+                self._check_nesting(self._kind(child["kind"]), kind.key)
+            self._x("UPDATE nodes SET kind = ? WHERE id = ?", (kind.key, node["id"]))
+            resolved["kind"] = kind.key
+        if op.explored is not None:
+            self._x("UPDATE nodes SET explored = ? WHERE id = ?", (op.explored, node["id"]))
+            resolved["explored"] = op.explored
+        run.touched.add(node["id"])
+        run.resolved.append(resolved)
 
     def _op_rename_node(self, run: _Run, op: O.RenameNode):
         node = self._node(run, op.node)
@@ -864,6 +966,7 @@ class Store:
             raise _Refuse("node.root", "the space itself cannot be moved")
         if parent["id"] in self._subtree(node["id"]):
             raise _Refuse("node.cycle", f"node {node['id']} cannot move inside itself")
+        self._check_nesting(self._kind(node["kind"]), parent["kind"])
         self._may_write(run, node["id"])
         self._may_write(run, parent["id"])
         removed = [
@@ -926,19 +1029,30 @@ class Store:
             for r in self._all(f"SELECT id FROM widgets WHERE node_id IN ({holes})", tuple(nodes))  # noqa: S608
         ]
         wholes = ",".join("?" * len(widgets)) or "NULL"
+        sections = [
+            r["id"]
+            for r in self._all(
+                f"""SELECT id FROM sections
+                    WHERE canvas_id IN ({holes}) OR widget_id IN ({wholes})""",  # noqa: S608
+                (*nodes, *widgets),
+            )
+        ]
+        sholes = ",".join("?" * len(sections)) or "NULL"
         placements = [
             r["id"]
             for r in self._all(
                 f"""SELECT id FROM placements
                     WHERE canvas_id IN ({holes})
+                       OR section_id IN ({sholes})
                        OR (target_type = 'node' AND target_id IN ({holes}))
                        OR (target_type = 'record' AND target_id IN ({rholes}))
                        OR (target_type = 'widget' AND target_id IN ({wholes}))""",  # noqa: S608
-                (*nodes, *nodes, *records, *widgets),
+                (*nodes, *sections, *nodes, *records, *widgets),
             )
         ]
         self._delete_ids("links", links)
         self._delete_ids("placements", placements)
+        self._delete_ids("sections", sections)
         self._delete_ids("widgets", widgets)
         self._delete_ids("cells", records, "record_id")
         self._delete_ids("records", records)
@@ -956,6 +1070,7 @@ class Store:
                     "records": records,
                     "links": links,
                     "placements": sorted(placements),
+                    "sections": sorted(sections),
                     "widgets": widgets,
                 },
             }
@@ -1157,6 +1272,7 @@ class Store:
                 "to_type": tt,
                 "to_id": tid,
                 "to_slot": tslot,
+                "label": op.label,
                 "source": op.source,
                 "tainted": int(tainted),
                 "mark": mark,
@@ -1175,6 +1291,8 @@ class Store:
             "to": _endpoint_dict(tt, tid, tslot),
             "tainted": tainted,
         }
+        if op.label is not None:
+            resolved["label"] = op.label
         if op.source:
             resolved["source"] = op.source
         if derived:
@@ -1206,6 +1324,10 @@ class Store:
 
     def _op_place(self, run: _Run, op: O.Place):
         canvas = self._node(run, op.canvas)
+        if op.section_id is not None:
+            return self._place_object(run, op, canvas)
+        if op.view is not None:
+            raise _Refuse("placement.view", "only a canvas object (in a section) takes a view")
         if op.target.type == "cell":
             raise _Refuse("placement.target", "only nodes, records and widgets can be placed")
         if op.target.type == "widget":
@@ -1227,7 +1349,8 @@ class Store:
                 raise _Refuse("placement.canvas", f"record {tid} sits on its home node's canvas")
         self._may_write(run, canvas["id"])
         existing = self._one(
-            "SELECT id FROM placements WHERE canvas_id = ? AND target_type = ? AND target_id = ?",
+            """SELECT id FROM placements WHERE canvas_id = ? AND target_type = ? AND target_id = ?
+               AND section_id IS NULL""",
             (canvas["id"], tt, tid),
         )
         geometry = {"x": op.x, "y": op.y, "w": op.w, "h": op.h, "layer": op.layer}
@@ -1264,6 +1387,147 @@ class Store:
         if op.section is not None:
             resolved["section"] = op.section
         run.resolved.append(resolved)
+
+    def _section(self, run: _Run, x):
+        section_id = self._ref(run, x, "section")
+        row = self._one(
+            "SELECT * FROM sections WHERE id = ? AND space_id = ?", (section_id, run.space_id)
+        )
+        if row is None:
+            raise _Refuse("space.mismatch", f"section {section_id} is not in this space")
+        return row
+
+    def _place_object(self, run: _Run, op: O.Place, canvas):
+        """A canvas object: any node or record of the space, in a section of
+        this canvas. Only the person moves objects the agent placed."""
+        section = self._section(run, op.section_id)
+        if section["canvas_id"] != canvas["id"]:
+            raise _Refuse("placement.canvas", f"section {section['id']} is on another canvas")
+        if op.target.type not in ("node", "record"):
+            raise _Refuse("placement.target", "a canvas object is a node or a record")
+        tt, tid, _, _ = self._endpoint(run, op.target)
+        self._may_write(run, canvas["id"])
+        existing = self._one(
+            """SELECT * FROM placements WHERE canvas_id = ? AND target_type = ? AND target_id = ?
+               AND section_id = ?""",
+            (canvas["id"], tt, tid, section["id"]),
+        )
+        geometry = {"x": op.x, "y": op.y, "w": op.w, "h": op.h, "layer": op.layer}
+        if existing:
+            if is_agent(run.actor):
+                raise _Refuse("section.person_only", "only the person moves what is on the canvas")
+            placement_id = existing["id"]
+            self._x(
+                """UPDATE placements SET x = ?, y = ?, w = ?, h = ?, layer = ?, view = ?,
+                                         event_id = ? WHERE id = ?""",
+                (*geometry.values(), op.view or existing["view"], run.event_id, placement_id),
+            )
+        else:
+            placement_id = self._insert(
+                run,
+                "placements",
+                {
+                    "space_id": run.space_id,
+                    "canvas_id": canvas["id"],
+                    "target_type": tt,
+                    "target_id": tid,
+                    **geometry,
+                    "section_id": section["id"],
+                    "view": op.view,
+                    "event_id": run.event_id,
+                },
+            )
+        self._new_ref(run, op.ref, "placement", placement_id)
+        run.touched.add(canvas["id"])
+        resolved = {
+            "op": "place",
+            "id": placement_id,
+            "canvas": canvas["id"],
+            "target": _endpoint_dict(tt, tid, ""),
+            **geometry,
+            "section_id": section["id"],
+        }
+        if op.view is not None:
+            resolved["view"] = op.view
+        run.resolved.append(resolved)
+
+    def _op_create_section(self, run: _Run, op: O.CreateSection):
+        canvas = self._node(run, op.canvas)
+        self._may_write(run, canvas["id"])
+        widget_id = None
+        if op.widget is not None:
+            widget_id = self._widget(run, op.widget)["id"]
+        if op.temporary != (widget_id is not None):
+            raise _Refuse(
+                "section.temporary", "a temporary section belongs to a widget, and only it does"
+            )
+        section_id = self._insert(
+            run,
+            "sections",
+            {
+                "space_id": run.space_id,
+                "canvas_id": canvas["id"],
+                "title": op.title,
+                "x": op.x,
+                "y": op.y,
+                "w": op.w,
+                "h": op.h,
+                "temporary": int(op.temporary),
+                "widget_id": widget_id,
+                "created_event": run.event_id,
+                "event_id": run.event_id,
+            },
+        )
+        self._new_ref(run, op.ref, "section", section_id)
+        run.touched.add(canvas["id"])
+        resolved = {
+            "op": "create_section",
+            "id": section_id,
+            "canvas": canvas["id"],
+            "title": op.title,
+            "x": op.x,
+            "y": op.y,
+            "w": op.w,
+            "h": op.h,
+            "temporary": op.temporary,
+        }
+        if widget_id is not None:
+            resolved["widget"] = widget_id
+        run.resolved.append(resolved)
+
+    def _op_move_section(self, run: _Run, op: O.MoveSection):
+        section = self._section(run, op.section)
+        if is_agent(run.actor):
+            raise _Refuse("section.person_only", "only the person moves sections")
+        self._may_write(run, section["canvas_id"])
+        self._x(
+            "UPDATE sections SET x = ?, y = ?, event_id = ? WHERE id = ?",
+            (op.x, op.y, run.event_id, section["id"]),
+        )
+        run.touched.add(section["canvas_id"])
+        run.resolved.append({"op": "move_section", "section": section["id"], "x": op.x, "y": op.y})
+
+    def _op_delete_section(self, run: _Run, op: O.DeleteSection):
+        section = self._section(run, op.section)
+        if is_agent(run.actor) and not section["temporary"]:
+            raise _Refuse("section.person_only", "only the person removes a section")
+        self._may_write(run, section["canvas_id"])
+        placements = [
+            r["id"]
+            for r in self._all(
+                "SELECT id FROM placements WHERE section_id = ? ORDER BY id", (section["id"],)
+            )
+        ]
+        self._delete_ids("placements", placements)
+        self._x("DELETE FROM sections WHERE id = ?", (section["id"],))
+        run.touched.add(section["canvas_id"])
+        run.resolved.append(
+            {
+                "op": "delete_section",
+                "section": section["id"],
+                "removed": {"placements": placements},
+            }
+        )
 
     def _op_unplace(self, run: _Run, op: O.Unplace):
         placement_id = self._ref(run, op.placement, "placement")
@@ -1306,6 +1570,18 @@ class Store:
         node = self._node(run, op.node)
         self._may_write(run, node["id"])
         binding = self._binding(run, op.binding)
+        if op.layer_kind is not None:
+            self._kind(op.layer_kind)
+        resource = None
+        if op.resource is not None:
+            rt, rid, _, _ = self._endpoint(run, op.resource)
+            resource = _endpoint_dict(rt, rid, "")
+        overlay = None
+        if op.overlay is not None:
+            if op.overlay.link_kind not in self._link_kinds:
+                raise _Refuse("link.kind_unknown", f"no link kind {op.overlay.link_kind}")
+            overlay = op.overlay.model_dump(exclude_none=True)
+        asked_in = self._record(run, op.asked_in)["id"] if op.asked_in is not None else None
         widget_id = self._insert(
             run,
             "widgets",
@@ -1316,23 +1592,41 @@ class Store:
                 "title": op.title,
                 "binding": _j(binding),
                 "config": _j(_config(op.config)),
+                "scope": op.scope,
+                "layer_kind": op.layer_kind,
+                "resource_type": resource["type"] if resource else None,
+                "resource_id": resource["id"] if resource else None,
+                "icon": op.icon,
+                "badge": op.badge,
+                "overlay": _j(overlay) if overlay else None,
+                "asked_in": asked_in,
                 "created_event": run.event_id,
                 "event_id": run.event_id,
             },
         )
         self._new_ref(run, op.ref, "widget", widget_id)
         run.touched.add(node["id"])
-        run.resolved.append(
-            {
-                "op": "create_widget",
-                "id": widget_id,
-                "node": node["id"],
-                "view": op.view,
-                "title": op.title,
-                "binding": binding,
-                "config": _config(op.config),
-            }
-        )
+        resolved: dict[str, Any] = {
+            "op": "create_widget",
+            "id": widget_id,
+            "node": node["id"],
+            "view": op.view,
+            "title": op.title,
+            "binding": binding,
+            "config": _config(op.config),
+            "scope": op.scope,
+            "icon": op.icon,
+        }
+        for key, value in (
+            ("layer_kind", op.layer_kind),
+            ("resource", resource),
+            ("badge", op.badge),
+            ("overlay", overlay),
+            ("asked_in", asked_in),
+        ):
+            if value is not None:
+                resolved[key] = value
+        run.resolved.append(resolved)
 
     def _op_update_widget(self, run: _Run, op: O.UpdateWidget):
         widget = self._widget(run, op.widget)
@@ -1366,14 +1660,29 @@ class Store:
                 (widget["id"],),
             )
         ]
+        sections = self._all(
+            "SELECT id, canvas_id FROM sections WHERE widget_id = ? ORDER BY id", (widget["id"],)
+        )
+        section_ids = [r["id"] for r in sections]
+        if section_ids:
+            holes = ",".join("?" * len(section_ids))
+            placements += [
+                r["id"]
+                for r in self._all(
+                    f"SELECT id FROM placements WHERE section_id IN ({holes}) ORDER BY id",  # noqa: S608
+                    tuple(section_ids),
+                )
+            ]
         self._delete_ids("placements", placements)
+        self._delete_ids("sections", section_ids)
         self._x("DELETE FROM widgets WHERE id = ?", (widget["id"],))
         run.touched.add(widget["node_id"])
+        run.touched.update(r["canvas_id"] for r in sections)
         run.resolved.append(
             {
                 "op": "delete_widget",
                 "widget": widget["id"],
-                "removed": {"placements": placements},
+                "removed": {"placements": placements, "sections": section_ids},
             }
         )
 
@@ -1424,6 +1733,7 @@ class Store:
             "cells": "record_id, slot",
             "links": "id",
             "placements": "id",
+            "sections": "id",
             "widgets": "id",
             "event_nodes": "event_id, node_id",
         }
@@ -1447,6 +1757,8 @@ class Store:
             "record": "records",
             "link": "links",
             "placement": "placements",
+            "section": "sections",
+            "widget": "widgets",
             "event": "events",
         }[kind]
         row = self._one(f"SELECT space_id FROM {table} WHERE id = ?", (ident,))  # noqa: S608
@@ -1632,6 +1944,8 @@ def _node(r) -> dict:
         "space_id": r["space_id"],
         "parent_id": r["parent_id"],
         "title": r["title"],
+        "kind": r["kind"],
+        "explored": r["explored"],
         "created_event": r["created_event"],
         "created_at": r["created_at"],
     }
@@ -1657,6 +1971,7 @@ def _link(r) -> dict:
         "kind": r["kind"],
         "from": _endpoint_dict(r["from_type"], r["from_id"], r["from_slot"]),
         "to": _endpoint_dict(r["to_type"], r["to_id"], r["to_slot"]),
+        "label": r["label"],
         "source": r["source"],
         "tainted": bool(r["tainted"]),
         "mark": r["mark"],
@@ -1675,6 +1990,23 @@ def _placement(r) -> dict:
         "h": r["h"],
         "layer": r["layer"],
         "section": r["section"],
+        "section_id": r["section_id"],
+        "view": r["view"],
+        "event_id": r["event_id"],
+    }
+
+
+def _section(r) -> dict:
+    return {
+        "id": r["id"],
+        "canvas_id": r["canvas_id"],
+        "title": r["title"],
+        "x": r["x"],
+        "y": r["y"],
+        "w": r["w"],
+        "h": r["h"],
+        "temporary": bool(r["temporary"]),
+        "widget_id": r["widget_id"],
         "event_id": r["event_id"],
     }
 
@@ -1687,6 +2019,16 @@ def _widget(r) -> dict:
         "title": r["title"],
         "binding": json.loads(r["binding"]),
         "config": json.loads(r["config"]),
+        "scope": r["scope"],
+        "layer_kind": r["layer_kind"],
+        "resource": _endpoint_dict(r["resource_type"], r["resource_id"], "")
+        if r["resource_type"]
+        else None,
+        "icon": r["icon"],
+        "badge": r["badge"],
+        "overlay": json.loads(r["overlay"]) if r["overlay"] else None,
+        "asked_in": r["asked_in"],
+        "created_event": r["created_event"],
         "event_id": r["event_id"],
     }
 

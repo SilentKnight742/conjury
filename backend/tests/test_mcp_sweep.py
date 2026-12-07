@@ -31,12 +31,27 @@ TOOLS = {
     "propose_outline": ["kind", "items", "left_out"],
     "wait_for_user": ["timeout_s"],
     "list_shapes": [],
-    "create_node": ["outline_item", "title", "x", "y"],
+    "create_node": ["outline_item", "title", "parent", "kind", "explored"],
+    "set_node": ["node", "kind", "explored"],
     "create_record": ["node", "shape", "cells", "source", "derived_from"],
     "set_cell": ["record", "slot", "value", "source", "derived_from"],
-    "link": ["kind", "from_end", "to_end", "source"],
-    "place": ["canvas", "x", "y", "target", "widget", "w", "h", "section"],
-    "unplace": ["placement"],
+    "link": ["kind", "from_end", "to_end", "source", "label"],
+    "create_section": ["node", "title", "size"],
+    "add_to_canvas": ["section", "items"],
+    "show_on_canvas": ["widget", "node", "title", "items", "size"],
+    "add_widget": [
+        "title",
+        "icon",
+        "view",
+        "binding",
+        "scope",
+        "node",
+        "layer_kind",
+        "resource",
+        "overlay",
+        "in_reply_to",
+    ],
+    "remove_widget": ["widget"],
     "query": ["node", "descendants", "shape", "linked_to", "where", "limit", "group_by"],
     "recent_events": ["node", "before", "limit"],
     "post_message": ["node", "text", "source", "kind", "reply_to"],
@@ -82,16 +97,33 @@ def test_new_routes_never_500():
         ("get", "/api/spaces/{id}/delete-requests"),
         ("get", "/api/spaces/{id}/agent"),
         ("delete", "/api/agents/{id}"),
+        # G3.5: the three spaces.
+        ("get", "/api/nodes/{id}/layer"),
+        ("get", "/api/nodes/{id}/layer/canvas"),
+        ("get", "/api/nodes/{id}/layer/widgets"),
+        ("post", "/api/nodes/{id}/enter"),
+        ("get", "/api/spaces/{id}/search?q=x"),
+        ("get", "/api/spaces/{id}/search?q=%25_%27%22&limit=500"),
+        ("patch", "/api/placements/{id}"),
+        ("patch", "/api/sections/{id}"),
+        ("delete", "/api/sections/{id}"),
+        ("delete", "/api/widgets/{id}"),
     ]
     rng = random.Random(11)
     for method, path in routes:
         for ident in (sid, 0, -1, 2**63, "x", 999_999):
             url = path.replace("{id}", str(ident))
             for _ in range(3):
-                extra = [{"removed": [1], "notes": {"1": "x"}}, {"text": "hi"}, {"answer": "y"}]
+                extra = [
+                    {"removed": [1], "notes": {"1": "x"}},
+                    {"text": "hi"},
+                    {"answer": "y"},
+                    {"x": 20, "y": 40},
+                    {"x": 2**40, "y": "x"},
+                ]
                 body = rng.choice([*ODD[:-3], *extra, {"node": sid}])
                 kw = {"headers": V1}
-                if method == "post":
+                if method in ("post", "patch"):
                     try:
                         kw["json"] = body
                     except ValueError:
