@@ -151,6 +151,10 @@ Notes for G3.5a:
   the design skipped one (the Rust wrapper) to keep the mockups short.
 - Canvas: edge auto-pan while dragging accelerates with distance into the
   edge zone; no text selection and no browser context menu on the canvas.
+- Theme: the G3 app still uses `docs/design/archive/theme-g3.css`, and
+  `frontend/src/theme.test.ts` checks against it. When the new frame
+  replaces the G3 frame, switch the app to `docs/design/theme.css` and point
+  `theme.test.ts` back at it.
 
 ### G3.5b `feat/g35b-working`: working on code
 - Tasks (for example "work on #431") with task-bound widgets.
