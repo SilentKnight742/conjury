@@ -1,0 +1,763 @@
+"""Read models for the three spaces (docs/architecture.md section 5a): one
+layer of the map, the canvas of a layer, the widget rails, and search.
+
+Layers are generic: every node with children is a layer. A layer shows the
+node you are in (the frame), its children as cards, the connections between
+them, and stubs for connections that leave it. Connections are links whose
+kind has a map `style`; the agent declares them at whatever depth it knows,
+and each layer projects them: both ends are lifted to the child of the
+current node that holds them. Two different children: an edge. One end
+outside the current node: a stub. Both in one child: hidden (that child's
+own layer shows it).
+
+Every read checks `can(actor, 'view', ...)` like the kernel's reads.
+"""
+
+import json
+import re
+from collections import Counter
+from typing import Any
+
+from .agent import Desk
+from .agent.desk import marked_cell, marked_record
+from .attention import subtree_signals
+from .kernel import Store
+from .kernel import ops as O
+from .kernel.query import run_query
+from .kernel.store import NotFound
+
+MAX_STUBS = 8
+PULSE_ITEMS = 3
+PEOPLE = 4
+SEARCH_MAX = 50
+_FIELD = re.compile(r"\{([a-z][a-z0-9_]{0,39})\}")
+
+
+# ---------- the space's nodes, once per request ----------
+
+
+class _Tree:
+    def __init__(self, store: Store, actor: str, space_id: int):
+        self.store = store
+        rows = store._all(
+            "SELECT id, parent_id, title, kind, explored FROM nodes WHERE space_id = ?",
+            (space_id,),
+        )
+        self.nodes = {r["id"]: dict(r) for r in rows}
+        self.children: dict[int, list[int]] = {}
+        for r in sorted(rows, key=lambda r: r["id"]):
+            if r["parent_id"] is not None:
+                self.children.setdefault(r["parent_id"], []).append(r["id"])
+        self._actor = actor
+        self._can: dict[int, bool] = {}
+
+    def visible(self, nid: int) -> bool:
+        if nid not in self._can:
+            self._can[nid] = nid in self.nodes and self.store.can(self._actor, "view", nid)
+        return self._can[nid]
+
+    def chain(self, nid: int) -> list[int]:
+        """nid and its ancestors, nearest first."""
+        out = []
+        while nid is not None:
+            out.append(nid)
+            nid = self.nodes[nid]["parent_id"]
+        return out
+
+    def trail(self, nid: int) -> list[dict]:
+        return [
+            {"id": i, "title": self.nodes[i]["title"], "kind": self.nodes[i]["kind"]}
+            for i in reversed(self.chain(nid))
+        ]
+
+    def subtree(self, nid: int) -> list[int]:
+        out, stack = [], [nid]
+        while stack:
+            n = stack.pop()
+            out.append(n)
+            stack.extend(self.children.get(n, []))
+        return out
+
+    def beside(self, far: int, frame: int) -> int:
+        """The node a stub stands for: `far` lifted to the child of the lowest
+        common ancestor of `far` and `frame` (a neighbour of the frame's line)."""
+        mine = set(self.chain(frame))
+        prev = far
+        for cur in self.chain(far):
+            if cur in mine:
+                return prev
+            prev = cur
+        return far  # pragma: no cover - every node shares the root
+
+    def lift(self, nid: int, frame: int) -> tuple[str, int]:
+        """('child', the child of `frame` holding nid), ('frame', frame) or ('out', nid)."""
+        prev = None
+        for cur in self.chain(nid):
+            if cur == frame:
+                return ("frame", frame) if prev is None else ("child", prev)
+            prev = cur
+        return ("out", nid)
+
+
+def _home(store: Store, end_type: str, end_id: int, cache: dict) -> int | None:
+    if end_type == "node":
+        return end_id
+    if end_id not in cache:
+        row = store._one("SELECT node_id FROM records WHERE id = ?", (end_id,))
+        cache[end_id] = row["node_id"] if row else None
+    return cache[end_id]
+
+
+def _styled_kinds(store: Store) -> dict[str, str]:
+    return {
+        k["key"]: k["style"] for k in store.link_kinds() if k.get("style") in ("code", "tooling")
+    }
+
+
+def _fill(template: str, values: dict[str, Any]) -> str:
+    def one(m):
+        v = values.get(m.group(1))
+        return "?" if v is None else str(v)[:80]
+
+    return _FIELD.sub(one, template)[:80]
+
+
+# ---------- profiles, activity and the pulse ----------
+
+
+def _profile(store: Store, node_id: int) -> dict | None:
+    if not store.profile_shapes:
+        return None
+    keys = sorted(store.profile_shapes)
+    holes = ",".join("?" * len(keys))
+    row = store._one(
+        f"""SELECT r.id FROM records r JOIN shapes s ON s.id = r.shape_id
+            WHERE r.node_id = ? AND s.mod || '.' || s.name IN ({holes})
+            ORDER BY r.id LIMIT 1""",  # noqa: S608
+        (node_id, *keys),
+    )
+    if row is None:
+        return None
+    record = store._record_view(row["id"])
+    return {"record": record["id"], **{c["slot"]: marked_cell(c) for c in record["cells"]}}
+
+
+def _v(profile: dict | None, slot: str) -> Any:
+    if not profile or slot not in profile:
+        return None
+    return profile[slot]["value"]
+
+
+def _marked(profile: dict | None, slot: str) -> dict | None:
+    """A profile cell with its mark, or None when it has no value."""
+    if not profile or slot not in profile or profile[slot]["value"] is None:
+        return None
+    return profile[slot]
+
+
+def _activity(profile: dict | None) -> list[int] | None:
+    raw = _v(profile, "activity")
+    if not isinstance(raw, str):
+        return None
+    try:
+        days = [int(x) for x in raw.split(",") if x.strip()]
+    except ValueError:
+        return None
+    if not days or any(d < 0 for d in days):
+        return None
+    return days[-30:]
+
+
+def _changes(store: Store, node_ids: list[int], limit: int) -> list[dict]:
+    if not store.change_shapes or not node_ids:
+        return []
+    keys = sorted(store.change_shapes)
+    holes = ",".join("?" * len(node_ids))
+    kholes = ",".join("?" * len(keys))
+    rows = store._all(
+        f"""SELECT r.id FROM records r JOIN shapes s ON s.id = r.shape_id
+            JOIN cells c ON c.record_id = r.id AND c.slot = 'when'
+            WHERE r.node_id IN ({holes}) AND s.mod || '.' || s.name IN ({kholes})
+            ORDER BY c.value DESC, r.id DESC LIMIT ?""",  # noqa: S608
+        (*node_ids, *keys, limit),
+    )
+    out = []
+    for r in rows:
+        rec = store._record_view(r["id"])
+        cells = {c["slot"]: marked_cell(c) for c in rec["cells"]}
+        out.append({"record": rec["id"], "node": rec["node_id"], **cells})
+    return out
+
+
+def _pulse(store: Store, tree: _Tree, node_id: int) -> dict:
+    ids = [n for n in tree.subtree(node_id) if tree.visible(n)]
+    recent = _changes(store, ids, 20)
+    people = Counter(
+        c["who"]["value"] for c in recent if c.get("who") and c["who"]["value"]
+    ).most_common(PEOPLE)
+    return {"items": recent[:PULSE_ITEMS], "people": [p for p, _ in people]}
+
+
+# ---------- asked widgets and what they draw ----------
+
+
+def _in_scope(widget: dict, tree: _Tree, node_id: int) -> bool:
+    if widget["scope"] == "universal":
+        return True
+    if widget["scope"] == "layer":
+        if widget["node_id"] not in tree.chain(node_id):
+            return False
+        return widget["layer_kind"] is None or widget["layer_kind"] == tree.nodes[node_id]["kind"]
+    res = widget["resource"]
+    if res is None:
+        return False
+    if res["type"] == "node":
+        return res["id"] == node_id or tree.nodes.get(res["id"], {}).get("parent_id") == node_id
+    home = _home(tree.store, "record", res["id"], {})
+    return home == node_id
+
+
+def _widgets_in_scope(store: Store, tree: _Tree, space_id: int, node_id: int) -> list[dict]:
+    from .kernel.store import _widget
+
+    rows = store._all("SELECT * FROM widgets WHERE space_id = ? ORDER BY id", (space_id,))
+    return [w for w in (_widget(r) for r in rows) if _in_scope(w, tree, node_id)]
+
+
+def _widget_records(store: Store, actor: str, space_id: int, widget: dict) -> list[dict]:
+    binding = widget["binding"]
+    if "records" in binding:
+        out = []
+        for rid in binding["records"]:
+            try:
+                out.append(store.record(actor, rid))
+            except NotFound:
+                continue
+        return out
+    try:
+        result = run_query(store, actor, space_id, O.QuerySpec(**binding["query"]))
+    except NotFound:
+        return []
+    return result.get("records", [])
+
+
+def _overlays(store: Store, actor: str, tree: _Tree, space_id: int, widgets: list[dict]) -> list:
+    """Tags from asked widgets: each record's `overlay.link_kind` links, with
+    the thing they point at and the node that holds it."""
+    out = []
+    homes: dict = {}
+    for w in widgets:
+        ov = w.get("overlay")
+        if not ov:
+            continue
+        for rec in _widget_records(store, actor, space_id, w):
+            values = {c["slot"]: c["value"] for c in rec["cells"]}
+            tag = _fill(ov["tag"], values)
+            used = set(_FIELD.findall(ov["tag"]))
+            tainted = any(c["tainted"] for c in rec["cells"] if c["slot"] in used)
+            for lk in rec["links"]:
+                if lk["kind"] != ov["link_kind"] or lk["from"]["id"] != rec["id"]:
+                    continue
+                if lk["from"]["type"] not in ("record", "cell"):
+                    continue
+                to = lk["to"]
+                target_type = "node" if to["type"] == "node" else "record"
+                node = _home(store, target_type, to["id"], homes)
+                if node is None or not tree.visible(node):
+                    continue
+                out.append(
+                    {
+                        "widget": w["id"],
+                        "record": rec["id"],
+                        "tag": tag,
+                        "tainted": tainted,
+                        "target": {"type": target_type, "id": to["id"]},
+                        "node": node,
+                    }
+                )
+    return out
+
+
+def _overlay_badges(widgets: list[dict], overlays: list[dict], tree: _Tree, child: int) -> list:
+    inside = set(tree.subtree(child))
+    out = []
+    for w in widgets:
+        ov = w.get("overlay")
+        if not ov or not ov.get("badge"):
+            continue
+        records = {o["record"] for o in overlays if o["widget"] == w["id"] and o["node"] in inside}
+        if records:
+            out.append(
+                {
+                    "label": ov["badge"]
+                    .replace("{n}", str(len(records)))
+                    .replace("{s}", "" if len(records) == 1 else "s"),
+                    "tone": "asked",
+                    "widget": w["id"],
+                }
+            )
+    return out
+
+
+# ---------- cards and the layer ----------
+
+
+def _card(store: Store, actor: str, tree: _Tree, nid: int, widgets, overlays) -> dict:
+    node = tree.nodes[nid]
+    profile = _profile(store, nid)
+    kids = [k for k in tree.children.get(nid, []) if tree.visible(k)]
+    kinds = Counter(tree.nodes[k]["kind"] for k in kids)
+    signals = subtree_signals(store, actor, nid)
+    # One badge per severity: the signal nearest the card says it best (a
+    # node's own "changed · cursor.rs" over cursor.rs's own signals).
+    depth = {n: len(tree.chain(n)) for n in {s["node"] for s in signals}}
+    nearest: dict[str, dict] = {}
+    for s in sorted(signals, key=lambda s: depth[s["node"]]):
+        nearest.setdefault(s["severity"], s)
+    badges = [
+        {"label": s["label"], "tone": s["severity"], "tainted": s["tainted"], "node": s["node"]}
+        for s in signals
+        if nearest.get(s["severity"]) is s
+    ]
+    badges += _overlay_badges(widgets, overlays, tree, nid)
+    activity = _activity(profile)
+    commits = _v(profile, "commits_30d")
+    if commits is None and activity is not None:
+        commits = sum(activity)
+    count = _v(profile, "count")
+    return {
+        "id": nid,
+        "title": node["title"],
+        "kind": node["kind"],
+        "explored": node["explored"],
+        "short": _v(profile, "short") or node["title"],
+        "summary": _marked(profile, "summary"),
+        "count": count if count is not None else len(kids),
+        "count_unit": _v(profile, "count_unit")
+        or (_kind_label(store, kinds.most_common(1)[0][0], "many") if kids else None),
+        "signal": signals[0]["severity"] if signals else None,
+        "signals": len(signals),
+        "badges": badges,
+        "activity": activity,
+        "commits_30d": commits,
+        "as_of": _v(profile, "as_of"),
+        "inside": {
+            "count": len(kids),
+            "label": _kind_label(
+                store, kinds.most_common(1)[0][0], "many" if len(kids) > 1 else "one"
+            )
+            if kids
+            else None,
+        },
+        "pulse": _pulse(store, tree, nid),
+        "profile": profile,
+    }
+
+
+def _record_title(store: Store, record_id: int) -> str | None:
+    for slot in ("title", "name", "path"):
+        row = store._one(
+            "SELECT value FROM cells WHERE record_id = ? AND slot = ?", (record_id, slot)
+        )
+        if row:
+            value = json.loads(row["value"])
+            if isinstance(value, str) and value:
+                return value
+    return None
+
+
+def _kind_label(store: Store, key: str, form: str) -> str:
+    kind = store.node_kind(key)
+    return kind.public()["label"][form] if kind else key
+
+
+def _project(store: Store, tree: _Tree, space_id: int, frame: int) -> tuple[list, list]:
+    styles = _styled_kinds(store)
+    if not styles:
+        return [], []
+    holes = ",".join("?" * len(styles))
+    rows = store._all(
+        f"SELECT * FROM links WHERE space_id = ? AND kind IN ({holes}) ORDER BY id",  # noqa: S608
+        (space_id, *styles),
+    )
+    homes: dict = {}
+    edges: dict[tuple, dict] = {}
+    stubs: dict[tuple, dict] = {}
+    for r in rows:
+        a_node = _home(store, r["from_type"], r["from_id"], homes)
+        b_node = _home(store, r["to_type"], r["to_id"], homes)
+        if a_node is None or b_node is None:
+            continue
+        if not (tree.visible(a_node) and tree.visible(b_node)):
+            continue
+        a, b = tree.lift(a_node, frame), tree.lift(b_node, frame)
+        depth = len(tree.chain(a_node)) + len(tree.chain(b_node))
+        base = {
+            "kind": r["kind"],
+            "style": styles[r["kind"]],
+            "label": r["label"],
+            "tainted": bool(r["tainted"]),
+        }
+        if a[0] == "child" and b[0] == "child" and a[1] != b[1]:
+            key = (a[1], b[1], r["kind"])
+            e = edges.get(key)
+            if e is None:
+                edges[key] = {"from": a[1], "to": b[1], **base, "links": [r["id"]], "_d": depth}
+            else:
+                e["links"].append(r["id"])
+                e["tainted"] = e["tainted"] or base["tainted"]
+                if depth < e["_d"] and r["label"]:
+                    e["label"], e["_d"] = r["label"], depth
+            continue
+        if a[0] in ("child", "frame") and b[0] == "out":
+            side, inner, far, far_end = "out", a, b[1], (r["to_type"], r["to_id"])
+        elif a[0] == "out" and b[0] in ("child", "frame"):
+            side, inner, far, far_end = "in", b, a[1], (r["from_type"], r["from_id"])
+        else:
+            continue
+        via = inner[1] if inner[0] == "child" else None
+        # A link from one of this layer's children says more here than one
+        # from the frame itself (that one is the parent layer's edge).
+        rank = (via is None, depth)
+        if far_end[0] != "node" and far in tree.chain(frame):
+            # A record above this layer ("a program using lumen", homed at
+            # the root): the stub is the record itself.
+            title = _record_title(store, far_end[1])
+            near, key = None, (side, ("record", far_end[1]), r["kind"])
+            stub_head = {"node": None, "record": far_end[1], "title": title, "kind": None}
+            stub_head["explored"] = None
+            target = {"record": far_end[1], "title": title}
+        else:
+            near = tree.beside(far, frame)
+            key = (side, near, r["kind"])
+            stub_head = {
+                "node": near,
+                "record": None,
+                "title": tree.nodes[near]["title"],
+                "kind": tree.nodes[near]["kind"],
+                "explored": tree.nodes[near]["explored"],
+            }
+            if far_end[0] == "node":
+                target = {
+                    "id": far,
+                    "title": tree.nodes[far]["title"],
+                    "kind": tree.nodes[far]["kind"],
+                }
+            else:  # a record in that node: name the record
+                target = {
+                    "id": far,
+                    "record": far_end[1],
+                    "title": _record_title(store, far_end[1]) or tree.nodes[far]["title"],
+                    "kind": tree.nodes[far]["kind"],
+                }
+        s = stubs.get(key)
+        if s is None:
+            stubs[key] = {
+                "side": side,
+                **stub_head,
+                "targets": [target],
+                "via": [via] if via is not None else [],
+                **base,
+                "links": [r["id"]],
+                "_d": rank,
+            }
+        else:
+            s["links"].append(r["id"])
+            if via is not None and via not in s["via"]:
+                s["via"].append(via)
+            if target not in s["targets"]:
+                s["targets"].append(target)
+            if rank < s["_d"] and r["label"]:
+                s["label"], s["_d"] = r["label"], rank
+    out_edges = [{k: v for k, v in e.items() if k != "_d"} for e in edges.values()]
+    out_stubs = [{k: v for k, v in s.items() if k != "_d"} for s in stubs.values()]
+    out_stubs.sort(key=lambda s: (s["side"], s["node"] or 0, s["record"] or 0))
+    return out_edges, out_stubs[:MAX_STUBS]
+
+
+def layer(store: Store, actor: str, node_id: int) -> dict:
+    """One layer of the map: the frame, its children as cards (every
+    density's data), the connections between them, stubs, and the depth
+    trail. The minimap and the full map read the same data."""
+    node = store._visible_node(actor, node_id)
+    space_id = node["space_id"]
+    tree = _Tree(store, actor, space_id)
+    widgets = _widgets_in_scope(store, tree, space_id, node_id)
+    overlays = _overlays(store, actor, tree, space_id, widgets)
+    kids = [k for k in tree.children.get(node_id, []) if tree.visible(k)]
+    edges, stubs = _project(store, tree, space_id, node_id)
+    positions = {
+        r["target_id"]: {"x": r["x"], "y": r["y"], "placement": r["id"]}
+        for r in store._all(
+            """SELECT * FROM placements WHERE canvas_id = ? AND target_type = 'node'
+               AND section_id IS NULL""",
+            (node_id,),
+        )
+        if r["target_id"] in kids
+    }
+    frame = _card(store, actor, tree, node_id, widgets, overlays)
+    frame.pop("pulse")
+    return {
+        "node": frame,
+        "trail": tree.trail(node_id),
+        "depth": len(tree.chain(node_id)),
+        "children": [
+            {**_card(store, actor, tree, k, widgets, overlays), "position": positions.get(k)}
+            for k in kids
+        ],
+        "edges": edges,
+        "stubs": stubs,
+        "now": store._clock(),
+    }
+
+
+# ---------- the canvas ----------
+
+
+def _object_data(store: Store, actor: str, tree: _Tree, target: dict) -> dict | None:
+    if target["type"] == "record":
+        try:
+            return {"record": marked_record(store.record(actor, target["id"]))}
+        except NotFound:
+            return None
+    nid = target["id"]
+    if not tree.visible(nid):
+        return None
+    profile = _profile(store, nid)
+    n = tree.nodes[nid]
+    return {
+        "node": {
+            "id": nid,
+            "title": n["title"],
+            "kind": n["kind"],
+            "explored": n["explored"],
+            "short": _v(profile, "short") or n["title"],
+            "summary": _marked(profile, "summary"),
+            "count": _v(profile, "count"),
+            "count_unit": _v(profile, "count_unit"),
+            "trail": tree.trail(nid),
+        }
+    }
+
+
+def canvas(store: Store, actor: str, node_id: int) -> dict:
+    """What is at this layer: its sections and the objects in them (with
+    tags from asked widgets), and labelled arrows for connections between
+    objects. A temporary section in focus fades the rest (the app's job)."""
+    node = store._visible_node(actor, node_id)
+    space_id = node["space_id"]
+    tree = _Tree(store, actor, space_id)
+    widgets = _widgets_in_scope(store, tree, space_id, node_id)
+    overlays = _overlays(store, actor, tree, space_id, widgets)
+    sections = []
+    ends: dict[tuple, int] = {}
+    for s in store._all("SELECT * FROM sections WHERE canvas_id = ? ORDER BY id", (node_id,)):
+        objects = []
+        for p in store._all(
+            "SELECT * FROM placements WHERE section_id = ? ORDER BY id", (s["id"],)
+        ):
+            target = {"type": p["target_type"], "id": p["target_id"]}
+            data = _object_data(store, actor, tree, target)
+            if data is None:
+                continue
+            tags = [
+                {
+                    "widget": o["widget"],
+                    "record": o["record"],
+                    "tag": o["tag"],
+                    "tainted": o["tainted"],
+                }
+                for o in overlays
+                if o["target"] == target or (target["type"] == "node" and o["node"] == target["id"])
+            ]
+            ends.setdefault((p["target_type"], p["target_id"]), p["id"])
+            objects.append(
+                {
+                    "id": p["id"],
+                    "target": target,
+                    "view": p["view"],
+                    "x": p["x"],
+                    "y": p["y"],
+                    "w": p["w"],
+                    "h": p["h"],
+                    "tags": tags,
+                    **data,
+                }
+            )
+        sections.append(
+            {
+                "id": s["id"],
+                "title": s["title"],
+                "x": s["x"],
+                "y": s["y"],
+                "w": s["w"],
+                "h": s["h"],
+                "temporary": bool(s["temporary"]),
+                "widget": s["widget_id"],
+                "objects": objects,
+            }
+        )
+    arrows = []
+    styles = _styled_kinds(store)
+    if styles and ends:
+        holes = ",".join("?" * len(styles))
+        for r in store._all(
+            f"SELECT * FROM links WHERE space_id = ? AND kind IN ({holes}) ORDER BY id",  # noqa: S608
+            (space_id, *styles),
+        ):
+            a = ends.get(("node" if r["from_type"] == "node" else "record", r["from_id"]))
+            b = ends.get(("node" if r["to_type"] == "node" else "record", r["to_id"]))
+            if a is None or b is None or a == b:
+                continue
+            arrows.append(
+                {
+                    "from": a,
+                    "to": b,
+                    "kind": r["kind"],
+                    "style": styles[r["kind"]],
+                    "label": r["label"],
+                    "link": r["id"],
+                    "tainted": bool(r["tainted"]),
+                }
+            )
+    temporary = [s["id"] for s in sections if s["temporary"]]
+    return {
+        "node": {"id": node_id, "title": node["title"], "kind": node["kind"]},
+        "sections": sections,
+        "arrows": arrows,
+        "focus": temporary[-1] if temporary else None,
+    }
+
+
+# ---------- the rails ----------
+
+
+def _badge(widget: dict, records: list[dict]) -> dict | None:
+    if widget["badge"] == "count":
+        return {"type": "count", "n": len(records)}
+    if widget["badge"] == "steps":
+        done = sum(
+            1 for r in records if any(c["slot"] == "done" and c["value"] for c in r["cells"])
+        )
+        return {"type": "steps", "done": done, "total": len(records)}
+    return None
+
+
+def widgets(store: Store, desk: Desk, actor: str, node_id: int) -> dict:
+    """The left rail (the mod's widget blocks for this layer's kind, then
+    'any') and the right rail (widgets the agent added on request, in scope
+    here), with their records and badges."""
+    node = store._visible_node(actor, node_id)
+    space_id = node["space_id"]
+    tree = _Tree(store, actor, space_id)
+    kind = node["kind"]
+    left = [
+        {"kind": kind, "widgets": [t for t in store.widget_templates if t["layer_kind"] == kind]},
+        {"kind": "any", "widgets": [t for t in store.widget_templates if t["layer_kind"] == "any"]},
+    ]
+    right = []
+    for w in _widgets_in_scope(store, tree, space_id, node_id):
+        records = _widget_records(store, actor, space_id, w)
+        asked = None
+        if w["asked_in"]:
+            try:
+                msg = store.record(actor, w["asked_in"])
+                text = next((c for c in msg["cells"] if c["slot"] == "text"), None)
+                asked = {"message": msg["id"], "text": marked_cell(text) if text else None}
+            except NotFound:
+                asked = None
+        right.append(
+            {
+                **{k: w[k] for k in ("id", "title", "icon", "view", "scope", "layer_kind")},
+                "resource": w["resource"],
+                "config": w["config"],
+                "overlay": w["overlay"],
+                "badge": _badge(w, records),
+                "asked_in": asked,
+                "records": [marked_record(r) for r in records],
+                "created_event": w["created_event"],
+            }
+        )
+    return {
+        "node": {"id": node_id, "kind": kind},
+        "left": left,
+        "right": right,
+        "agent": desk.connections.presence(space_id),
+    }
+
+
+# ---------- search ----------
+
+
+def _like(q: str) -> str:
+    return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def search(store: Store, actor: str, space_id: int, q: str, limit: int = 20) -> dict:
+    """Nodes by title and records by their title, name, path or short line,
+    in this space; the hits a Search widget lists."""
+    root = store._visible_node(actor, space_id)
+    if root["parent_id"] is not None:
+        raise NotFound("space")
+    q = q.strip()
+    limit = max(1, min(limit, SEARCH_MAX))
+    if not q:
+        return {"q": q, "hits": []}
+    tree = _Tree(store, actor, space_id)
+    pattern = _like(q.lower())
+    hits: list[dict] = []
+    for r in store._all(
+        """SELECT id FROM nodes WHERE space_id = ? AND LOWER(title) LIKE ? ESCAPE '\\'
+           ORDER BY id LIMIT ?""",
+        (space_id, pattern, limit),
+    ):
+        if tree.visible(r["id"]):
+            n = tree.nodes[r["id"]]
+            hits.append(
+                {
+                    "type": "node",
+                    "id": r["id"],
+                    "title": n["title"],
+                    "kind": n["kind"],
+                    "trail": tree.trail(r["id"]),
+                }
+            )
+    hidden = sorted(store.hidden_shapes)
+    holes = ",".join("?" * len(hidden)) or "''"
+    rows = store._all(
+        f"""SELECT DISTINCT r.id, r.node_id FROM records r
+            JOIN shapes s ON s.id = r.shape_id
+            JOIN cells c ON c.record_id = r.id
+            WHERE r.space_id = ? AND c.slot IN ('title', 'name', 'path', 'short')
+              AND s.mod || '.' || s.name NOT IN ({holes})
+              AND LOWER(c.value) LIKE ? ESCAPE '\\'
+            ORDER BY r.id LIMIT ?""",  # noqa: S608
+        (space_id, *hidden, pattern, limit),
+    )
+    for r in rows:
+        if len(hits) >= limit or not tree.visible(r["node_id"]):
+            continue
+        rec = store._record_view(r["id"])
+        title = next(
+            (
+                c["value"]
+                for slot in ("title", "name", "path", "short")
+                for c in rec["cells"]
+                if c["slot"] == slot and c["value"]
+            ),
+            None,
+        )
+        hits.append(
+            {
+                "type": "record",
+                "id": r["id"],
+                "shape": rec["shape"],
+                "title": title,
+                "node": r["node_id"],
+                "trail": tree.trail(r["node_id"]),
+            }
+        )
+    return {"q": q, "hits": hits[:limit]}
+
+
+__all__ = ["canvas", "layer", "search", "widgets"]

@@ -6,6 +6,13 @@ the nodes of an approved outline, and may write only inside the nodes it
 built from one (or on the root, when the approved outline has a root row).
 A write outside it is refused like any other rule break: a refused event
 with code `outline.approved_only`, and nothing changes.
+
+Entering a node is the person's go-ahead to map its next layer lightly: once
+they enter it (a visit), the agent may create that node's direct children
+and write in them (profile, links, canvas) without an outline addition.
+Anything deeper or sideways still needs one. Widgets the agent adds on
+request, and the temporary sections they show, need an approved outline but
+no particular node.
 """
 
 import json
@@ -13,6 +20,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from .. import layout as L
 from ..config import Settings
 from ..kernel import Refused, Store
 from ..kernel import ops as O
@@ -38,7 +46,18 @@ person's own words.
 5. You cannot delete. Ask with request_delete; the person confirms or declines.
 6. Never post, comment, push or open anything on GitHub. Conjury writes nothing outside itself.
 7. If a block you need does not exist, say it is not possible yet and report_gap.
-8. Use wait_for_user to hear answers, outline decisions, chat messages and delete decisions."""
+8. Use wait_for_user to hear answers, outline decisions, chat messages, delete decisions, and \
+"entered" items: the person went into a node. That is their go-ahead to map its next layer \
+lightly: create its direct children (create_node with parent, kind, explored "light"), their \
+profile, connections (link with a label) and the node's canvas, then set_node explored \
+"mapped". Anything deeper or sideways needs an outline addition.
+9. Map wide and shallow. Give every node a kind and a profile record (short, summary, count, \
+activity with as_of). Connections are links of a drawn kind (calls, uses, reads_writes, \
+creates, checks, builds) with a label saying what flows.
+10. The canvas holds what is at a layer: create_section (a size, never coordinates), then \
+add_to_canvas. You cannot move or remove what is placed; the person can.
+11. Add widgets only when the person asks (add_widget, in_reply_to their message), and say \
+so in chat, naming the right rail."""
 
 MAX_QUESTIONS = 3
 MAX_ITEMS = 20
@@ -214,7 +233,21 @@ class Desk:
                 out.add(space_id)
             elif item["node"] is not None:
                 out.add(item["node"])
+        out |= set(self._visits(space_id))
+        out |= {
+            r["from_id"]
+            for r in self.store._all(
+                "SELECT from_id FROM links WHERE space_id = ? AND kind = ?", (space_id, S.MAPPED)
+            )
+        }
         return out
+
+    def _visits(self, space_id: int) -> dict[int, int]:
+        """{entered node: its visit record}."""
+        return {int(_values(r)["node"]): r["id"] for r in self._records(space_id, S.VISIT)}
+
+    def _has_approved(self, space_id: int) -> bool:
+        return any(o["status"] == "approved" for o in self._outlines(space_id))
 
     def _round(self, space_id: int) -> int:
         return sum(1 for o in self._outlines(space_id) if o["status"] == "approved")
@@ -225,14 +258,22 @@ class Desk:
         self,
         space_id: int,
         *,
-        create: tuple[int, str, int] | None = None,
+        create: tuple[int, str, int, str] | None = None,
         conversation: frozenset[str] = frozenset(),
     ):
-        """The outline gate for one agent call. `create` = (parent, title, item)
-        for the one node this call may create; `conversation` = the reserved
-        shapes this call may write."""
+        """The outline gate for one agent call. `create` = (parent, title, the
+        outline item or visit that allows it, the reserved link kind that
+        records why) for the one node this call may create; `conversation` =
+        the reserved shapes this call may write."""
         allowed = self._writable(space_id)
+        approved = self._has_approved(space_id)
         new_nodes: set[int] = set()
+        temporary: set[int] = {
+            r["id"]
+            for r in self.store._all(
+                "SELECT id FROM sections WHERE space_id = ? AND temporary = 1", (space_id,)
+            )
+        }
 
         def record_shape(record_id: int) -> str:
             row = self.store._one(
@@ -260,9 +301,27 @@ class Desk:
                     f"create node '{op['title']}': not in the outline you approved",
                 )
             if name == "link" and op["kind"] in S.RESERVED_LINKS:
-                if create and op["from"]["id"] in new_nodes and op["to"]["id"] == create[2]:
+                if (
+                    create
+                    and op["kind"] == create[3]
+                    and op["from"]["id"] in new_nodes
+                    and op["to"]["id"] == create[2]
+                ):
                     return
                 raise Refusal("link.reserved", f"{op['kind']} links are written by Conjury")
+            # Asked widgets and their temporary sections: any node, once an
+            # outline is approved.
+            asked = name in ("create_widget", "update_widget", "delete_widget") or (
+                name == "create_section" and op.get("temporary")
+            )
+            if name == "create_section" and op.get("temporary"):
+                temporary.add(op["id"])
+            if name in ("place", "delete_section"):
+                asked = asked or op.get("section_id", op.get("section")) in temporary
+            if asked:
+                if approved:
+                    return
+                raise Refusal("outline.approved_only", "nothing is approved yet")
             shape = None
             if name == "create_record":
                 shape = _shape_key(op["shape"])
@@ -311,6 +370,8 @@ class Desk:
                 "last_declined": last_declined,
             },
             "nodes": self.store.tree(conn.actor, conn.space_id, depth=20),
+            "entered": self.entered(conn.space_id),
+            "node_kinds": self.store.node_kinds(),
             "limits": {
                 "questions_per_round": MAX_QUESTIONS,
                 "outline_items": MAX_ITEMS,
@@ -461,9 +522,14 @@ class Desk:
         conn: Connection,
         title: str | None,
         outline_item: int | None,
-        x: int | None = None,
-        y: int | None = None,
+        parent: int | None = None,
+        kind: str | None = None,
+        explored: str | None = None,
     ) -> dict:
+        """A node from an approved outline item, or (with `parent`) a direct
+        child of a node the person entered."""
+        if outline_item is None and parent is not None:
+            return self._create_entered(conn, parent, title, kind, explored)
         item = None
         if outline_item is not None:
             item = next(
@@ -481,7 +547,8 @@ class Desk:
             if item is not None and item["node"] is not None:
                 name = item["title"]
             return self._apply(
-                conn, [O.CreateNode(op="create_node", parent=conn.space_id, title=name)]
+                conn,
+                [O.CreateNode(op="create_node", parent=conn.space_id, title=name, kind=kind)],
             )
         parent = conn.space_id
         if item["parent_node"] is not None:
@@ -493,7 +560,14 @@ class Desk:
                 raise DeskError("outline.parent_not_built", "build its parent item first")
             parent = up["node"]
         ops: list = [
-            O.CreateNode(op="create_node", ref="n", parent=parent, title=item["title"]),
+            O.CreateNode(
+                op="create_node",
+                ref="n",
+                parent=parent,
+                title=item["title"],
+                kind=kind,
+                explored=explored,
+            ),
             O.Link(
                 op="link",
                 kind=S.BUILT,
@@ -502,13 +576,31 @@ class Desk:
                 source="self",
             ),
         ]
-        if x is not None and y is not None:
-            ops.append(
-                O.Place(
-                    op="place", canvas=parent, target=O.Endpoint(type="node", id="$n"), x=x, y=y
-                )
-            )
-        return self._apply(conn, ops, create=(parent, item["title"], item["id"]))
+        return self._apply(conn, ops, create=(parent, item["title"], item["id"], S.BUILT))
+
+    def _create_entered(
+        self, conn: Connection, parent: int, title: str | None, kind: str | None, explored
+    ) -> dict:
+        if not title:
+            raise DeskError("node.title", "a node needs a title")
+        visit = self._visits(conn.space_id).get(parent)
+        node_op = O.CreateNode(
+            op="create_node", ref="n", parent=parent, title=title, kind=kind, explored=explored
+        )
+        if visit is None:
+            # Not entered: submit it anyway, so the refusal is recorded.
+            return self._apply(conn, [node_op])
+        ops: list = [
+            node_op,
+            O.Link(
+                op="link",
+                kind=S.MAPPED,
+                from_=O.Endpoint(type="node", id="$n"),
+                to=O.Endpoint(type="record", id=visit),
+                source="self",
+            ),
+        ]
+        return self._apply(conn, ops, create=(parent, title, visit, S.MAPPED))
 
     def _outline_of(self, space_id: int, item_id: int) -> dict:
         return next(
@@ -516,8 +608,136 @@ class Desk:
         )
 
     def write(self, conn: Connection, ops: list[BaseModel]) -> dict:
-        """create_record, set_cell, link, place, unplace, widgets: behind the gate."""
+        """create_record, set_cell, link, set_node: behind the gate."""
         return self._apply(conn, ops)
+
+    # ---------- the canvas and widgets ----------
+
+    def _in_space(self, conn: Connection, table: str, ident: int, what: str):
+        row = self.store._one(
+            f"SELECT * FROM {table} WHERE id = ? AND space_id = ?",  # noqa: S608
+            (ident, conn.space_id),
+        )
+        if row is None:
+            raise DeskError(f"{what}.unknown", f"{what} {ident} is not in this space")
+        return row
+
+    def _sections(self, canvas: int) -> list[L.Rect]:
+        return [
+            L.Rect(r["x"], r["y"], r["w"], r["h"])
+            for r in self.store._all("SELECT * FROM sections WHERE canvas_id = ?", (canvas,))
+        ]
+
+    def _view_for(self, target: O.Endpoint, view: str | None) -> str:
+        if view is not None:
+            return view
+        if target.type == "node":
+            row = self.store._one("SELECT kind FROM nodes WHERE id = ?", (target.id,))
+            return "file" if row and row["kind"].endswith(".file") else "node"
+        row = self.store._one(
+            """SELECT s.mod || '.' || s.name AS k FROM records r
+               JOIN shapes s ON s.id = r.shape_id WHERE r.id = ?""",
+            (target.id,),
+        )
+        return self.store.default_views.get(row["k"], "card") if row else "card"
+
+    def _objects(
+        self, canvas: int, section: int | str, box: L.Rect, taken: list[L.Rect], items: list[dict]
+    ) -> list:
+        ops = []
+        for i, item in enumerate(items):
+            target = O.Endpoint(**item["target"])
+            if target.type not in ("node", "record"):
+                raise DeskError("canvas.target", f"item {i}: a canvas object is a node or a record")
+            view = self._view_for(target, item.get("view"))
+            spot = L.place_object(box, taken, view)
+            if spot is None:
+                raise DeskError(
+                    "section.full",
+                    f"item {i} ({view}) does not fit; make another section or a larger one",
+                )
+            taken.append(spot)
+            ops.append(
+                O.Place(
+                    op="place",
+                    canvas=canvas,
+                    target=target,
+                    x=spot.x,
+                    y=spot.y,
+                    w=spot.w,
+                    h=spot.h,
+                    section_id=section,
+                    view=view,
+                )
+            )
+        return ops
+
+    def create_section(self, conn: Connection, node: int, title: str, size: str) -> dict:
+        self._in_space(conn, "nodes", node, "node")
+        box = L.place_section(self._sections(node), size)
+        op = O.CreateSection(
+            op="create_section", canvas=node, title=title, x=box.x, y=box.y, w=box.w, h=box.h
+        )
+        return self._apply(conn, [op])
+
+    def add_to_canvas(self, conn: Connection, section: int, items: list[dict]) -> dict:
+        row = self._in_space(conn, "sections", section, "section")
+        box = L.Rect(row["x"], row["y"], row["w"], row["h"])
+        taken = [
+            L.Rect(p["x"], p["y"], p["w"], p["h"])
+            for p in self.store._all("SELECT * FROM placements WHERE section_id = ?", (section,))
+        ]
+        ops = self._objects(row["canvas_id"], section, box, taken, items)
+        return self._apply(conn, ops)
+
+    def show_on_canvas(
+        self, conn: Connection, widget: int, node: int, title: str, size: str, items: list[dict]
+    ) -> dict:
+        """A widget's result as a temporary section in focus on `node`'s canvas;
+        it goes when the widget does (or when the person dismisses it)."""
+        self._in_space(conn, "widgets", widget, "widget")
+        self._in_space(conn, "nodes", node, "node")
+        box = L.place_temporary(self._sections(node), size)
+        ops: list = [
+            O.CreateSection(
+                op="create_section",
+                ref="s",
+                canvas=node,
+                title=title,
+                x=box.x,
+                y=box.y,
+                w=box.w,
+                h=box.h,
+                temporary=True,
+                widget=widget,
+            )
+        ]
+        ops += self._objects(node, "$s", box, [], items)
+        return self._apply(conn, ops)
+
+    def add_widget(self, conn: Connection, spec: dict) -> dict:
+        """A widget composed on the person's request: a kit view bound to a
+        query or records, with a scope and a rail icon."""
+        node = spec.pop("node", None)
+        res = spec.get("resource")
+        if spec.get("scope") == "resource":
+            if res is None:
+                raise DeskError("widget.resource", "a resource widget names its node or record")
+            node = res.id if res.type == "node" else None
+            if node is None:
+                node = self._in_space(conn, "records", res.id, "record")["node_id"]
+        if node is None:
+            node = conn.space_id
+        if spec.get("asked_in") is not None:
+            msg = self._record_in(conn.space_id, spec["asked_in"], S.MESSAGE)
+            if _values(msg).get("kind") != "user":
+                raise DeskError("widget.asked_in", "asked_in is a message the person wrote")
+        op = O.CreateWidget(op="create_widget", node=node, **spec)
+        return self._apply(conn, [op])
+
+    def remove_widget(self, conn: Connection, widget: int) -> dict:
+        self._in_space(conn, "widgets", widget, "widget")
+        return self._apply(conn, [O.DeleteWidget(op="delete_widget", widget=widget)])
 
     def query(self, conn: Connection, spec: O.QuerySpec) -> dict:
         result = run_query(self.store, conn.actor, conn.space_id, spec)
@@ -687,6 +907,25 @@ class Desk:
         return items, last
 
     def _item_for(self, conn: Connection, ev: dict, o: dict) -> list[dict]:
+        if o["op"] == "create_record" and _shape_key(o["shape"]) == S.VISIT:
+            node = self.store._one(
+                "SELECT id, title, kind, explored FROM nodes WHERE id = ?", (o["node"],)
+            )
+            if node is None:
+                return []
+            return [
+                {
+                    "type": "entered",
+                    "node": node["id"],
+                    "node_title": node["title"],
+                    "kind": node["kind"],
+                    "explored": node["explored"],
+                    "children": self.store._one(
+                        "SELECT COUNT(*) AS n FROM nodes WHERE parent_id = ?", (node["id"],)
+                    )["n"],
+                    "event_id": ev["id"],
+                }
+            ]
         if o["op"] == "create_record" and _shape_key(o["shape"]) == S.MESSAGE:
             node = self.store._one("SELECT title FROM nodes WHERE id = ?", (o["node"],))
             return [
@@ -805,6 +1044,33 @@ class Desk:
         if note:
             ops.append(O.SetCell(op="set_cell", record=outline_id, slot="note", value=note))
         return self.store.apply(user, space_id, ops)
+
+    def enter(self, user: str, node_id: int) -> dict:
+        """The person went into a node. The first time, that is recorded (a
+        visit) and reaches the agent as an "entered" item: its go-ahead to map
+        the node's next layer lightly."""
+        space_id = self.store.space_of("node", node_id, user)
+        visit = self._visits(space_id).get(node_id)
+        if visit is not None:
+            return {"visit": visit, "first": False}
+        event = self.store.apply(
+            user,
+            space_id,
+            [
+                O.CreateRecord(
+                    op="create_record", node=node_id, shape=S.VISIT, cells={"node": node_id}
+                )
+            ],
+        )
+        return {"visit": event["operations"][0]["id"], "first": True, "event": event}
+
+    def entered(self, space_id: int) -> list[dict]:
+        out = []
+        for node, visit in sorted(self._visits(space_id).items()):
+            row = self.store._one("SELECT title FROM nodes WHERE id = ?", (node,))
+            if row:
+                out.append({"node": node, "title": row["title"], "visit": visit})
+        return out
 
     def messages(self, user: str, node_id: int) -> list[dict]:
         space_id = self.store.space_of("node", node_id, user)

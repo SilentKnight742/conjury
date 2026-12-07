@@ -131,22 +131,20 @@ def test_deleting_a_node_deletes_its_widgets(space):
 def test_agent_widgets_and_replay(agent):
     node = agent.build([{"title": "My issue", "reason": "The pick."}])["My issue"]
     agent.call(
-        "place",
-        canvas=node,
-        x=0,
-        y=0,
-        widget={
-            "view": "checklist",
-            "title": "Plan",
-            "binding": {"query": {"node": node, "shape": "core.note"}},
-        },
+        "add_widget",
+        scope="layer",
+        node=node,
+        icon="plan",
+        view="checklist",
+        title="Plan",
+        binding={"query": {"node": node, "shape": "core.note"}},
     )
     assert "validation error" in agent.fails(
-        "place",
-        canvas=node,
-        x=0,
-        y=0,
-        widget={"view": "gantt", "title": "x", "binding": {"query": {"node": node}}},
+        "add_widget",
+        icon="list",
+        view="gantt",
+        title="x",
+        binding={"query": {"node": node}},
     )
     agent.connections.remove(agent.user, agent.conn.id)  # a revoke event too
     fresh = make_store()

@@ -91,8 +91,8 @@ def test_only_approved_items_are_built(agent):
     # An unlisted node is refused, by name, as in the design (10e).
     text = agent.fails("create_node", title="Query planner")
     assert "create node 'Query planner': not in the outline you approved" in text
-    # Approved items build once, with their placement.
-    gs = agent.call("create_node", outline_item=items["Getting started"]["id"], x=20, y=40)
+    # Approved items build once.
+    gs = agent.call("create_node", outline_item=items["Getting started"]["id"])
     node = gs["created"][0]
     assert agent.store.node(agent.user, node)["node"]["title"] == "Getting started"
     assert "outline.approved_only" in agent.fails(
@@ -146,15 +146,8 @@ def test_writes_outside_built_nodes_are_refused(agent):
                 "source": "self",
             },
         ),
-        (
-            "place",
-            {
-                "canvas": other,
-                "x": 0,
-                "y": 0,
-                "widget": {"view": "list", "title": "w", "binding": {"query": {"node": other}}},
-            },
-        ),
+        ("create_section", {"node": other, "title": "w"}),
+        ("set_node", {"node": other, "explored": "light"}),
     ]:
         assert "outline.approved_only" in agent.fails(name, **args), name
     # Linking from a built node to anything in the space is fine.

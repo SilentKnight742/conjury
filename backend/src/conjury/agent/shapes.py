@@ -15,9 +15,12 @@ MESSAGE = "core.message"
 GAP = "core.gap"
 DELETE_REQUEST = "core.delete_request"
 BUILT = "core.built"
+# The person entered a node: their go-ahead to map its next layer lightly.
+VISIT = "core.visit"
+MAPPED = "core.mapped"
 
-RESERVED_SHAPES = {QUESTION, OUTLINE, ITEM, MESSAGE, GAP, DELETE_REQUEST}
-RESERVED_LINKS = {BUILT}
+RESERVED_SHAPES = {QUESTION, OUTLINE, ITEM, MESSAGE, GAP, DELETE_REQUEST, VISIT}
+RESERVED_LINKS = {BUILT, MAPPED}
 
 SHAPES: list[tuple[str, list[dict]]] = [
     (
@@ -97,6 +100,13 @@ SHAPES: list[tuple[str, list[dict]]] = [
         ],
     ),
     (
+        "visit",
+        [
+            # The node entered (the record's home is that node too).
+            {"name": "node", "kind": "number", "required": True},
+        ],
+    ),
+    (
         "delete_request",
         [
             {
@@ -130,6 +140,16 @@ def register(store: Store):
             to_types=("record",),
             max_out=1,
             description="This node was built from that approved outline item.",
+        )
+    )
+    store.register_link_kind(
+        LinkKind(
+            "core",
+            "mapped",
+            from_types=("node",),
+            to_types=("record",),
+            max_out=1,
+            description="This node was mapped when the person entered its parent (a visit).",
         )
     )
     store.hidden_shapes |= RESERVED_SHAPES

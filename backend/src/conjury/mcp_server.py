@@ -18,6 +18,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from . import layout as L
 from .agent import Connection, Connections, Desk, DeskError, LimitReached, Unauthorised
 from .agent import shapes as S
 from .agent.desk import RULES
@@ -75,13 +76,15 @@ class CellAddrIn(_In):
     slot: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 
 
-class WidgetIn(_In):
-    view: O.View
-    title: Annotated[Text, StringConstraints(max_length=200)]
-    binding: O.Binding
-    # Which slot fills which part of the view (main, sub, meta, body, done,
-    # badge, code, hot_line, quote).
-    config: O.WidgetConfig | None = None
+class CanvasItemIn(_In):
+    target: EndpointIn
+    # How to draw it; left out: the shape's default (or file/node for nodes).
+    view: O.CanvasView | None = None
+
+
+SectionSize = Literal[tuple(L.SECTION_SIZES)]
+Items = Annotated[list[CanvasItemIn], Field(min_length=1, max_length=20)]
+KindStr = Annotated[str, StringConstraints(max_length=81)]
 
 
 def _fail(exc: Exception) -> ToolError:
@@ -204,7 +207,11 @@ def build_server(
             return {
                 "shapes": [s for s in store.shapes() if s["key"] not in hidden],
                 "link_kinds": [k for k in store.link_kinds() if k["key"] not in S.RESERVED_LINKS],
+                "node_kinds": store.node_kinds(),
                 "views": list(O.VIEWS),
+                "canvas_views": list(O.CANVAS_VIEWS),
+                "section_sizes": {k: list(v) for k, v in L.SECTION_SIZES.items()},
+                "icons": list(O.ICONS),
             }
 
         return run(ctx, go)
@@ -214,12 +221,35 @@ def build_server(
         ctx: Context,
         outline_item: Id | None = None,
         title: Annotated[str, StringConstraints(max_length=200)] | None = None,
-        x: Annotated[int, Field(ge=-O.COORD, le=O.COORD)] | None = None,
-        y: Annotated[int, Field(ge=-O.COORD, le=O.COORD)] | None = None,
+        parent: Id | None = None,
+        kind: KindStr | None = None,
+        explored: O.Explored | None = None,
     ) -> dict[str, Any]:
-        """Build the node for an approved outline item (its id from get_brief).
-        Anything not in the approved outline is refused."""
-        return run(ctx, lambda c: event_result(desk.create_node(c, title, outline_item, x, y)))
+        """Build the node for an approved outline item (its id from get_brief), or,
+        with parent and title, a direct child of a node the person entered. kind is a
+        node kind from list_shapes; explored "light" = names and counts only (fog).
+        Anything else is refused."""
+        return run(
+            ctx,
+            lambda c: event_result(
+                desk.create_node(c, title, outline_item, parent, kind, explored)
+            ),
+        )
+
+    @server.tool()
+    def set_node(
+        node: Id,
+        ctx: Context,
+        kind: KindStr | None = None,
+        explored: O.Explored | None = None,
+    ) -> dict[str, Any]:
+        """Set a node's kind, or mark it "mapped" once its next layer is built."""
+        return run(
+            ctx,
+            lambda c: event_result(
+                desk.write(c, [O.SetNode(op="set_node", node=node, kind=kind, explored=explored)])
+            ),
+        )
 
     @server.tool()
     def create_record(
@@ -277,9 +307,11 @@ def build_server(
         to_end: EndpointIn,
         source: SourceStr,
         ctx: Context,
+        label: O.Label | None = None,
     ) -> dict[str, Any]:
         """Link two things (nodes, records or cells) with a link kind. The 'from' end
-        must be in a node you built."""
+        must be in a node you built. Connections (kinds with a style) are drawn on the
+        map; label says what flows ("execute(sql)", "calls (PyO3)")."""
 
         def go(c):
             op = O.Link(
@@ -287,6 +319,7 @@ def build_server(
                 kind=kind,
                 from_=O.Endpoint(**from_end.model_dump()),
                 to=O.Endpoint(**to_end.model_dump()),
+                label=label,
                 source=source,
             )
             return event_result(desk.write(c, [op]))
@@ -294,62 +327,96 @@ def build_server(
         return run(ctx, go)
 
     @server.tool()
-    def place(
-        canvas: Id,
-        x: Annotated[int, Field(ge=-O.COORD, le=O.COORD)],
-        y: Annotated[int, Field(ge=-O.COORD, le=O.COORD)],
+    def create_section(
+        node: Id,
+        title: Annotated[Text, StringConstraints(max_length=200)],
         ctx: Context,
-        target: EndpointIn | None = None,
-        widget: WidgetIn | None = None,
-        w: Annotated[int, Field(ge=1, le=100_000)] = 300,
-        h: Annotated[int, Field(ge=1, le=100_000)] = 96,
-        section: Annotated[str, StringConstraints(max_length=80)] | None = None,
+        size: SectionSize = "m",
     ) -> dict[str, Any]:
-        """Place a child node or a record on a canvas, or add a widget: a view from
-        list_shapes' views bound to a query or to chosen records."""
+        """A dotted section on a node's canvas. Conjury picks the place; sizes are in
+        list_shapes. Only the person moves or removes sections."""
+        return run(ctx, lambda c: event_result(desk.create_section(c, node, title, size)))
+
+    @server.tool()
+    def add_to_canvas(section: Id, items: Items, ctx: Context) -> dict[str, Any]:
+        """Put nodes or records in a section, in order; Conjury lays them out on the
+        grid. Refused when they do not fit (make another section)."""
+        return run(
+            ctx,
+            lambda c: event_result(
+                desk.add_to_canvas(c, section, [i.model_dump(exclude_none=True) for i in items])
+            ),
+        )
+
+    @server.tool()
+    def show_on_canvas(
+        widget: Id,
+        node: Id,
+        title: Annotated[Text, StringConstraints(max_length=200)],
+        items: Items,
+        ctx: Context,
+        size: SectionSize = "l",
+    ) -> dict[str, Any]:
+        """Show a widget's result on a node's canvas as a temporary section in focus.
+        It goes when the widget is removed."""
+        return run(
+            ctx,
+            lambda c: event_result(
+                desk.show_on_canvas(
+                    c, widget, node, title, size, [i.model_dump(exclude_none=True) for i in items]
+                )
+            ),
+        )
+
+    @server.tool()
+    def add_widget(
+        title: Annotated[Text, StringConstraints(max_length=200)],
+        icon: O.Icon,
+        view: O.View,
+        binding: O.Binding,
+        ctx: Context,
+        scope: O.Scope = "universal",
+        node: Id | None = None,
+        layer_kind: KindStr | None = None,
+        resource: EndpointIn | None = None,
+        config: O.WidgetConfig | None = None,
+        badge: O.Badge | None = None,
+        overlay: O.Overlay | None = None,
+        in_reply_to: Id | None = None,
+    ) -> dict[str, Any]:
+        """Add a widget the person asked for to the right rail: a view from list_shapes
+        bound to a query or records. icon is one of list_shapes' icons. scope:
+        universal (every layer), layer (inside node, optionally only layers of
+        layer_kind) or resource (while that node or record is selected). overlay tags
+        what its records link to ("#{number}") and badges map nodes ("{n} issue{s}").
+        in_reply_to: the person's message that asked for it."""
 
         def go(c):
-            if (target is None) == (widget is None):
-                raise DeskError("place.target", "give either a target or a widget")
-            geometry = {"x": x, "y": y, "w": w, "h": h, "section": section}
-            if widget is not None:
-                ops = [
-                    O.CreateWidget(
-                        op="create_widget",
-                        ref="w",
-                        node=canvas,
-                        view=widget.view,
-                        title=widget.title,
-                        binding=widget.binding,
-                        config=widget.config,
-                    ),
-                    O.Place(
-                        op="place",
-                        canvas=canvas,
-                        target=O.Endpoint(type="widget", id="$w"),
-                        **geometry,
-                    ),
-                ]
-            else:
-                ops = [
-                    O.Place(
-                        op="place",
-                        canvas=canvas,
-                        target=O.Endpoint(**target.model_dump()),
-                        **geometry,
-                    )
-                ]
-            return event_result(desk.write(c, ops))
+            spec = {
+                "title": title,
+                "icon": icon,
+                "view": view,
+                "binding": binding,
+                "scope": scope,
+                "node": node,
+                "layer_kind": layer_kind,
+                "resource": O.Endpoint(**resource.model_dump()) if resource else None,
+                "config": config,
+                "badge": badge,
+                "overlay": overlay,
+                "asked_in": in_reply_to,
+            }
+            if scope == "layer" and node is None:
+                raise DeskError("widget.node", "a layer widget names its node")
+            return event_result(desk.add_widget(c, spec))
 
         return run(ctx, go)
 
     @server.tool()
-    def unplace(placement: Id, ctx: Context) -> dict[str, Any]:
-        """Take something off a canvas (it is not deleted)."""
-        return run(
-            ctx,
-            lambda c: event_result(desk.write(c, [O.Unplace(op="unplace", placement=placement)])),
-        )
+    def remove_widget(widget: Id, ctx: Context) -> dict[str, Any]:
+        """Remove a widget you added, with everything it drew (tags, temporary
+        sections)."""
+        return run(ctx, lambda c: event_result(desk.remove_widget(c, widget)))
 
     @server.tool()
     def query(

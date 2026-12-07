@@ -118,6 +118,9 @@ class LinkKind:
     # At most this many links of this kind from one endpoint (None: no limit).
     max_out: int | None = None
     description: str = field(default="", compare=False)
+    # A connection drawn on the map: "code" (solid) or "tooling" (dashed).
+    # None: not drawn (touches, related, ...).
+    style: Literal["code", "tooling"] | None = None
 
     @property
     def key(self) -> str:
@@ -131,7 +134,43 @@ class LinkKind:
             "acyclic": self.acyclic,
             "max_out": self.max_out,
             "description": self.description,
+            "style": self.style,
         }
+
+
+ROOT = ""  # in NodeKind.under: the node may be a space's root
+
+
+@dataclass(frozen=True)
+class NodeKind:
+    """A kind of node a mod declares (repo, area, part, file, item). `under`
+    lists the kinds its parent may have (ROOT: it may be the root itself);
+    None means anywhere."""
+
+    mod: str
+    name: str
+    under: tuple[str, ...] | None = None
+    # Display names: {"one": "area", "many": "areas"}.
+    label: dict = field(default_factory=dict, compare=False)
+
+    @property
+    def key(self) -> str:
+        return f"{self.mod}.{self.name}"
+
+    def allows_parent(self, parent_kind: str | None) -> bool:
+        if self.under is None:
+            return True
+        return (ROOT if parent_kind is None else parent_kind) in self.under
+
+    def public(self) -> dict:
+        return {
+            "key": self.key,
+            "under": list(self.under) if self.under is not None else None,
+            "label": self.label or {"one": self.name, "many": self.name + "s"},
+        }
+
+
+CORE_NODE = NodeKind("core", "node")
 
 
 def check_value(slot: Slot, value: Any) -> Any:
