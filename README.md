@@ -21,7 +21,7 @@ agent writes, checks every write, and computes what needs your attention.
 through Conjury's real MCP tools, offline, with every tool call and answer
 written out. Screenshots of every screen and state:
 [docs/screenshots/g3/](docs/screenshots/g3/); what was built without a design,
-and where the build departs from it: [docs/design/undesigned.md](docs/design/undesigned.md).
+and where the build departs from it: [docs/design/archive/undesigned-g3.md](docs/design/archive/undesigned-g3.md).
 
 ## The screens
 

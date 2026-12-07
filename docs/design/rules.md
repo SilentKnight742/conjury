@@ -1,268 +1,242 @@
 # Conjury composition rules
 
-These rules tell you how to build any screen from the kit and the variables in
-`theme.css`, including screens that were never drawn. The kit is in `kit.png`
-and `html/CjKit.dc.html`. When a rule and a mockup disagree, follow the rule.
+Conjury is an IDE for understanding code, built to be easier to see into than
+a file tree and an editor. It has **no built-in purposes**: no packs, no modes
+and no lenses. You look around, ask the agent (Claude Code, over MCP) for
+what you need, and it composes widgets for it. Claude Code writes code only
+in your fork. Conjury never writes to GitHub.
 
-## 1. What Conjury is, in one paragraph
+These rules tell you how to build any screen from the kit (`kit.png`,
+`html/CjKit.dc.html`) and `theme.css`, including screens that were never
+drawn. When a rule and a mockup disagree, follow the rule.
 
-Conjury is a space of nodes that an agent builds around your brief:
-- The agent is Claude Code, connected over MCP.
-- Conjury does no thinking of its own. It stores what the agent writes, checks
-  every write and computes attention.
-- Nothing is built before you approve an outline, and the agent can write only
-  the nodes you approved.
-- Conjury never writes to GitHub. A comment, push or PR is made by you, or by
-  Claude Code only after you confirm.
+## 1. Four parts
 
-## 2. The look
-
-- **Mode and palette:** light mode only, in black, white and warm grays.
-- **Colour:** appears only as a signal (a small glyph, a chip or one value).
-- **Canvas:** a field of very small, very light dots on a 20 px grid.
-- **No lines:** nothing on the canvas is ever joined by a line.
-- **Floating UI:** everything that isn't the canvas floats (windows, toasts,
-  pills). There are no side panels.
-- **Naming:** every container is called a **node**, and the whole canvas is a
-  **space**.
-
-## 3. Signals and colour
-
-| Signal | Meaning | Glyph (shape carries meaning) | Variables |
+| Part | Question it answers | Holds | Never holds |
 |---|---|---|---|
-| Act now | broken, failing, blocking | filled circle, red | `--sev-act*` |
-| Watch | at risk, someone else got there, a rule to follow | filled square, amber | `--sev-watch*` |
-| Needs you | waiting on this person (a reply, a pick, an approval) | ring, blue | `--sev-you*` |
-| Changed | changed since you last looked (informational) | ring, gray | `--sev-changed*` |
-| Quiet | nothing to say | no glyph | — |
+| **Map** | How does this layer fit together? | The current layer only: the node you're in (a frame), the nodes inside it, the connections between them, and stubs to other layers. | Parents, siblings, the whole tree, content, actions |
+| **Canvas** | What is at this layer? | Root: the bird's-eye view of the repo. Area: its code and material. File: the file itself. | Tool UI |
+| **Widgets** | What can I do here? | Left rail: widgets for this layer, then `ANY`. Right rail: `ASKED`, the widgets the agent added on request. | Content that belongs on the canvas |
+| **Chat** | What do I want? | A dock at the bottom centre; a thread opens above it. | — |
 
-**Where colour may and may not appear**
-- Colour is allowed only in glyphs (7–10 px), roll-up chips, attention strips
-  (on their tint), a refused row's tint and the "you" avatar.
-- Never colour a whole card, a border, a button or body text.
+**Top bar** (56 px), left to right:
+- the **depth trail** (`lumen › Python bindings › Rust wrapper › cursor.rs`),
+  the `⌫ up` hint and "depth N"
+- a one-line summary of the current layer
+- the **task chip** (`#431 · step 4 of 7`), only while a task exists
+- the **agent status pill**
 
-**Borders and order**
-- A node with a signal gets a **black** 1.5 px border.
-- A quiet node gets a gray border and shows its title only.
-- Order signals as red, blue, amber, gray. Show at most 2 on a card.
-- Attention rolls up: a parent shows its children's most severe signals, and
-  the toolbar chips count the whole space.
+## 2. Layers and depth
 
-**Who computes signals**
-- Signals are computed by the Conjury engine (actor **Cj**), never typed by
-  the agent.
+- **Every repo is a tree of layers:** repo → area → part → file → items
+  inside a file (functions, structs).
+- **You are always at exactly one layer.** The map, the canvas and the left
+  rail all show that layer.
+- **Going in:** click a node on the map or minimap, an object on the canvas,
+  or press Enter on a focused map node. The map shifts so that the node
+  becomes the frame and its children sit inside it.
+- **Going out:** the depth trail is the only control. Click any crumb to jump
+  out that many levels, or press **Backspace** to go up one (ignored while
+  typing). There is no separate up button.
+- The prototype skips the Rust wrapper part layer: clicking it goes to
+  Python bindings. In the product it is a layer like any other.
 
-## 4. The flow (new space)
+## 3. The map
 
-1. **Brief:** "What do you want to do?", the repo (read-only), and connect the
-   agent (MCP address, Claude Code command, status). "Send" stays disabled
-   until an agent is connected and the brief isn't empty.
-2. **Questions:** the agent asks at most 3 questions.
-   - Each question says why it's being asked.
-   - It never asks what it can read from the repo.
-   - Answers are choice buttons (radio).
-3. **Outline:** one row per proposed node: title, "Why: …" tied to the brief,
-   and what the node will contain, with sources.
-   - Per row you can Remove/Restore it or add a note.
-   - A "Left out" box lists what the brief doesn't need.
-   - A lock line says nothing is built yet, with the agent's reads and writes so
-     far (always 0 writes).
-   - On the right, the planned layout appears as dashed cards.
-   - "Approve and build N nodes". After approval, a dark bar says the agent may
-     now write these N nodes and nothing else, with Undo.
-4. **Build:** the dashed cards fill in, one node at a time.
-   - The Activity window lists the outline items as stages.
-   - When the build needs a person (pick an issue), it pauses with a needs-you
-     card. It doesn't guess.
-5. **Later additions:** asking for something new in chat produces an **outline
-   addition** (+ rows only, "nothing removed or changed") with "Approve and
-   add". The same rule applies: no write before approval.
+- **What it shows:** how this layer fits together. Nothing else.
+  - **Frame:** the node you're in, drawn as a 2 px ink rounded rectangle,
+    with its name and "N items · you are here".
+  - **Children:** status cards (see 4).
+  - **Connections:** a labelled arrow for each real relation between two
+    children.
+    - Labels say what flows: `calls (PyO3)`, `execute(sql)`, `uses`,
+      `reads / writes pages`, `compiles (maturin)`, `reads arraysize`.
+    - Solid gray = code paths. Dashed lighter gray = tooling (builds and
+      tests).
+    - A node with no connections simply has none. Don't invent one to tidy
+      up the picture.
+  - **Stubs:** dashed boxes outside the frame for the neighbouring layers
+    this one touches. Callers go on the left (`← a program using lumen`) and
+    callees on the right (`Query layer →`), each joined by a dashed line
+    carrying the label (`import lumen`, `next_rows(n)`). Clicking a stub
+    goes there.
+  - **Empty nodes:** a node with nothing inside to map says so on its card
+    ("nothing inside to map · pyproject.toml only").
+- **Attention lives on the nodes.** Changed, alive, failing and needs-you
+  show as glyphs and badges on map nodes (see 5). There are no lenses and no
+  recolouring of the map.
+- **Minimap** (bottom-left, 300 wide, 176 high inside):
+  - the same map, small, with minimal cards and connections drawn
+  - fitted and centred on the current frame; it follows you when you change
+    layer
+  - drag to pan (a Re-centre button appears); click a node to go in
+  - stubs show on the right edge
+  - nodes never move here
+- **Full map** (⤢ on the minimap, or **M**; Escape or "Back to canvas"
+  closes it):
+  - the minimap expanded: opens beside it (left 356, right 66, top 16,
+    bottom 86) over the canvas
+  - status cards; hover or select one for its pulse
+  - **nodes can be dragged here, and only here**; positions snap to 10 px and
+    stay for the session
+  - Enter or click on a node goes in
 
-## 5. In-place preview (replaces the old peek)
+## 4. Node cards: three densities
 
-- **Opening:** clicking a node grows **that same card** into its preview.
-  - It animates left, top, width and height over 420 ms (`--ease-out`).
-  - It grows to 600 × 700, centred on the node and clamped 20 px inside the
-    canvas.
-  - The compact content fades out; the preview content fades in 180 ms later.
-- **Contents, top to bottom:**
-  - The title with a lead line, and **Open** and ×.
-  - What needs attention, as strips on their tint with a source line.
-  - Fact chips, for example "0 of 7 plan steps".
-  - The node's **chat**.
-- **The rest of the space** stays visible at 22% (`--opacity-preview-others`),
-  with dots at 35%.
-  - A click anywhere outside closes the preview, and so does Escape.
-  - There's no separate window, no ghost of the inside and no ripple.
-- **Open** enters the node (its inside fills the screen; breadcrumb
-  "lumen / My issue").
+| Density | Where | Shows |
+|---|---|---|
+| **Minimal** | minimap | Signal dot (or pulsing ink dot when the agent is editing), short title, short count (`23f`, `8l`). 1 px border; ink when it carries a signal. |
+| **Status** | full map | Signal dot, title, count, badges, activity bars (6 bars, 30 days) with "N commits / 30 d", and what's inside ("4 parts inside" / "nothing inside to map"). 220 px wide, 1.5 px border, ink when it carries a signal. |
+| **Pulse** | full map, on hover or selection | The status card plus "Pulse · latest": 3 events (when, what), then the people (avatars as initials; the agent's in ink). Lifts with a focus ring and shadow. |
 
-## 6. Chat inside a node
+## 5. Signals and badges
 
-- **Scope:** the header says what the agent can see, for example "the agent
-  here sees this node only" (or "the whole space" at the root).
-- **Bubbles:** you are black on the right; the agent is tint on the left.
-- **Tool calls:** mono **action lines** with ✓ for done and a pulsing dot for
-  running.
-- **When the agent wants something new:** it never just writes. It answers
-  with an outline addition (§4.5) or a confirmation card.
-- **No agent connected:** the message area becomes a dashed panel.
-  - The text reads "No agent connected. Connect Claude Code to chat," and says
-    what still works without it.
-  - It has one Connect button.
-  - The input stays visible but greyed out ("Connect an agent to chat",
-    `aria-disabled`).
-- **Minimised:** a chat minimises to a pill: "Chat · My issue · 4 messages".
+Colour is only for signals:
 
-## 7. Inside a node: widgets
+| Signal | Glyph | Means |
+|---|---|---|
+| Act now / failing | filled red circle | a failing test or broken build |
+| Watch | filled amber square | flaky, slow, drifting |
+| Needs you | blue ring | the agent is waiting on you (plan, review, outside-task edit) |
+| Changed | gray ring | changed since you last looked |
 
-Every widget uses the same frame:
-- **Header (42 px):** a title (13.5/600) and a mono kind tag (CARD, LIST, MAP,
-  CHECKLIST, NOTES).
-- **Body.**
-- **Footer (28 px):** provenance ("mapped by Claude Code from main @ 9f2c1d ·
-  14:04") and its mark.
+Badges on map nodes:
+- `changed · …` (gray ring)
+- `Claude Code editing` (ink, with a pulsing white dot). This is "alive" in
+  its strongest form; the activity bars show how alive a node is over time.
+- `CI passing` / `14 tests passing` (outlined, no colour)
+- `new test failing, as planned` (red chip)
+- `6 issues · best fit` and `#431 yours · 1 more`. These come from the Issues
+  widget you asked for and have an ink ring. They disappear when the widget
+  is removed.
 
-Choose the widget by what it answers:
+## 6. The canvas
 
-| Question | Widget |
+The canvas always shows what is at the current layer. Objects sit on the
+20 px dot grid in dotted sections and never overlap (20 px minimum gap).
+
+- **Root: the bird's-eye view.**
+  - "What lumen is": a card with a paragraph and 6 facts.
+  - "How a query travels": 5 steps with arrows. The first and last are
+    dashed because they are outside the repo ("a program using lumen", "one
+    file on disk").
+  - "Build and run": commands from the README and the Makefile, each with
+    Copy.
+  - "Around the code": Docs, Tooling and CI, Contributing.
+- **Area: its code and material.**
+  - Sections by role (Python API, Rust wrapper, Tests, Build), with the files
+    in them.
+  - "a program using lumen" (dashed): the caller outside the repo.
+  - Call paths between files, labelled. A dashed path leads to a hatched
+    stub for the next layer (Query layer, "not opened yet").
+  - Material: excerpts of the README and CONTRIBUTING.md, marked "excerpt ·
+    from the repo".
+- **File: the file.**
+  - A read-only code card in the centre, with a header (name, the lines
+    shown or the branch, a `live · your fork` pill while the agent edits).
+  - Left: "Called from" (the signature callers see and the program using
+    it).
+  - Right: "Checked by" (the test and its last run) and "Calls" (a hatched
+    stub of the callee in the next layer).
+  - Arrows join each neighbour to the exact line.
+- **Diffs:**
+  - Removed lines are struck through in #8A8A85 on #F7F7F5, with a `−` in
+    the gutter.
+  - Added lines sit on #F1F1EE with a 3 px ink bar on the left and a `+` in
+    the gutter.
+  - A numbered marker (① ② ③) links each change to its Explainer entry.
+    Hovering the entry darkens its lines.
+- **Temporary sections** (Review before you commit, Handoff):
+  - 2 px ink dashes and a "temporary" tag.
+  - The layer behind fades to 14% and stops taking clicks.
+  - They go when their step is done.
+
+## 7. Widgets
+
+- **Every widget is a rail icon** (34 px, 16 px glyph) that opens a 340 px
+  flyout, 10 px from its rail.
+  - Left-rail flyouts open left (left 66); right-rail flyouts open right
+    (right 66).
+  - Canvas objects under a flyout fade to 28%. Everything else stays
+    readable.
+  - Only one flyout is open at a time. Escape closes it.
+- **Left rail: widgets that match the layer**, then `ANY`:
+
+| Layer | Widgets |
 |---|---|
-| What is this one thing? | card (the issue) |
-| Which ones, with a reason? | list (related work; candidate issues with "why it fits") |
-| Where is the code? | map (file rows: kind badge, path, its role here, any signal); each row opens a record window |
-| What do I do next? | checklist (the plan) |
-| What did we decide? | notes (author and time on each) |
+| Root (`REPO`) | Overview, Search, Navigator, Activity |
+| Area (`AREA`) | Area guide, Call path · then ANY: Search, Navigator, Activity |
+| File (`FILE`) | File view, Explainer, History · then ANY: Search, Navigator, Activity |
 
-- Widgets sit on a 20 px grid and keep 20 px apart.
-- A widget with a signal gets the black border.
+- **Right rail: `ASKED`.** These are widgets the agent composed because you
+  asked, plus "+ Ask for a widget" at the bottom. Nothing is here until you
+  ask.
+  - "I want to contribute" adds **Issues**, **Plan** and **Tests**. They
+    arrive with a soft ring and Issues says "new" until you open them.
+  - Asked widgets stay until you remove them, and anything they drew on the
+    canvas or map goes with them.
+- **Rail badges:**
+  - a count (ink)
+  - a step count like `3/7` (ink)
+  - needs you (blue ring, e.g. Plan `7` waiting for approval)
+  - failing (red `✕`)
+  - passed (ink `✓`)
+- **Flyout anatomy:**
+  - a 44 px head: title, sub, ✕
+  - rows: an optional key (number, ✓, ◎), title, meta, and an optional owner
+    pill (`You` filled gray, `Claude Code` outlined)
+  - an optional note on #F7F7F5
+  - optional actions (primary ink, secondary outlined)
+  - a footer saying where the widget came from ("Added on request.")
 
-## 8. Plan checklist
+## 8. The agent
 
-- **Header:** "Plan", "n of 7", a 4 px progress bar and the CHECKLIST tag.
-- **Rows:**
-  - A 16 px box and the step, with a reason or how-to underneath.
-  - When a step is done, the sub-line becomes "✓ actor · time · what
-    happened".
-- **Ticks:** ticked by **Claude Code** or **You**, and each tick is an event.
-  - A fresh tick highlights its row for 1.4 s.
-  - A running step shows a pulsing dot in its box.
-- **Steps that leave your machine** (comment, push, PR) say who does them:
-  "you post this · Conjury never writes to GitHub" or "you open it, or Claude
-  Code after you confirm".
+- **The agent works in your fork.** Conjury shows its work and never runs
+  code or writes to GitHub itself.
+- **Nothing starts until you approve.** A Plan arrives with Approve plan /
+  Ask for changes. Approving shows a dark "Approved" bar.
+- **Status pill** (top right):
 
-## 9. Records, provenance and taint
+| State | Pill | Example |
+|---|---|---|
+| Idle | outlined, ink dot | "Claude Code connected · idle" |
+| Working | ink with a pulsing white dot | "Claude Code · step 4 of 7 · fixing fetchmany" |
+| Waiting on you | blue ring | "Claude Code · plan ready · waiting for you" |
+| No agent | dashed, gray ring | "No agent connected" |
 
-- **Record windows** (an issue, a PR, a file) float over the node.
-  - Contents: a type tag, a mono path or number, where the record lives, and an
-    attention strip.
-  - For files, a code excerpt with line numbers: the line in question is on
-    `--color-code-hot`, and ligatures are off.
-  - Cells: label, value, provenance line, mark.
-  - A footer with the actions and the limits that apply ("You edit in your
-    editor. Conjury never changes the file.").
-- **Marks:**
-  - `↗ outside` came from a connector (tainted).
-  - `↗ derived` was worked out from outside data (still tainted).
-  - `ƒ computed` was computed by Conjury.
-  - `—` means missing. A missing value is said plainly ("missing: no CODEOWNERS
-    entry") and never guessed.
-- **Agent readings** (like "size is never read") are quoted, marked derived,
-  and say which lines they are based on.
+- **Leaving the task:** an edit outside the plan's files raises an approval
+  card above the chat (blue ring), and nothing changes until you answer:
+  - It shows the file, the layer, "not in the plan" and the agent's reason
+    in quotes.
+  - The buttons are Keep to the plan (primary), Allow this edit, and Ask why
+    in chat.
+  - The affected stub on the canvas gets a blue ring and "Claude Code asks
+    to edit this".
+- **Handoff:** after you approve and commit, a temporary section gives the
+  commit and the two commands to push and open the PR, each with Copy. The
+  last plan step is yours and ticks when the PR appears on GitHub.
+- **No agent:** the dock becomes dashed with Connect Claude Code. The map,
+  canvas and layer widgets keep working; Ask for a widget is dimmed.
 
-## 10. Type, spacing, size
+## 9. Chat
 
-- **Fonts:** Inter for everything. JetBrains Mono for paths, code, ids (#431),
-  times in logs, kind tags and action lines.
-- **Type scale:**
-  - 10 (mono tags), 11, 11.5, 12, 12.5, 13 (body), 13.5, 14, 15 (node title),
-    16–17 (window and preview title), 22–26 (page title).
-  - Weights 400, 500 and 600. Sentence case everywhere.
-- **Grid:** canvas items snap to the 20 px grid and keep ≥ 20 px apart.
-  Dropping on top of something moves the item to the nearest free spot.
-- **Card size:** node 300 × 96 with one signal. Height with n signals is
-  28 + 22 + 10 + 36n + 8(n − 1).
-- **Controls:** 28 small, 32–34 default, 40 for inputs and primary actions in
-  footers.
+- **The dock:** 540 × 50 at the bottom centre. A chip names the layer the
+  question is about. The placeholder at the root suggests "I want to
+  contribute".
+- **The thread:** opens above the dock and can be closed. Your messages are
+  ink bubbles on the right; the agent's are #F5F5F2 bubbles on the left.
+- **When the agent adds a widget, it says so in the thread** and names the
+  rail.
 
-## 11. Windows
+## 10. Sizes, motion, widths
 
-- **Behaviour:** floating, draggable by the header, minimisable to a pill,
-  closable. The last one touched is on top.
-- **Placement:**
-  - Activity sits bottom right and is 460 wide.
-  - Record windows are 560–660 wide.
-  - A root chat docks into free canvas space and never covers a node that
-    needs you.
-- **Event rows:**
-  - Each row has an actor avatar (**CC** Claude Code in black, **Cj** Conjury
-    engine outlined, **You** on blue tint), the action, a bold target, a
-    source line and the clock time (mono).
-  - A refused write has a red-tinted row and a ✕ glyph.
-  - A logged gap has a dashed-square glyph.
-
-## 12. Motion
-
-| Moment | Motion |
-|---|---|
-| Click a node | It grows in place (420 ms, `--ease-out`). Others fade to 22% and the dots to 35% (240–300 ms). Content fades in after 180 ms. |
-| Close the preview | The reverse. Content goes first, then the card shrinks back to its slot. |
-| Something new lands (build, addition) | A small dot ripple from its centre, a ring and NEW for 1.6 s. A new signal line gets a gray highlight that fades over 900 ms. |
-| Counts while building | Tick per frame, tabular figures. |
-| Plan tick | The box fills, the check pops (320 ms) and the row is highlighted for 1.4 s. |
-| Drag | Lift (120 ms). A dashed landing spot, darker dots under it, a snap with `--ease-snap` (190 ms) and a dot flash. The card stays opaque. |
-
-Respect `prefers-reduced-motion`: no growth animation, no ripple, fades only.
-
-## 13. States every screen needs
-
-- **No agent connected:**
-  - The header pill reads "No agent connected" (hollow gray ring).
-  - The chat shows the dashed panel.
-  - Everything already written still works.
-- **Agent disconnected mid-build:**
-  - The outline pill reads "Claude Code disconnected · build paused".
-  - Activity shows "Paused · connection lost".
-  - A toast says what stopped and that nothing is half-written (every write is
-    all-or-nothing), with "Copy the reconnect command".
-  - Unbuilt nodes stay dashed.
-- **Write refused (outside the approved outline):**
-  - A red-tinted Activity row: "Refused: create node 'Query planner'".
-  - A toast: nothing changed, and the agent was told why. "Ask for it" starts
-    an outline addition.
-- **Empty node:**
-  - A dashed region saying what's empty and how it fills ("fills in when you
-    pick an issue").
-  - That it is empty by design.
-  - One primary action and one secondary.
-- **Waiting for you during a build:**
-  - The header pill reads "Waiting for you · pick an issue".
-  - The stage chip turns blue-tinted.
-  - A needs-you card lists the choices.
-- **Gaps:** when the agent can't do something with the blocks Conjury has, it
-  logs a gap (VIEW, TOOL, WRITE, EXPR or CONNECTOR) and says what it did
-  instead. Write gaps to outside systems are "Won't do" by design.
-
-## 14. Accessibility
-
-- **Contrast:** text contrast is ≥ 4.5:1. Disabled grey is for disabled
-  controls only.
-- **Signals:** always shape plus text, never colour alone.
-- **Keyboard and screen readers:**
-  - Every node is a button. Enter previews, Escape closes, and arrow keys move
-    a node one dot.
-  - Checklist boxes use `role="checkbox"` with `aria-checked`.
-  - Answer choices use `role="radio"`.
-  - Disabled inputs use `aria-disabled`, so they still read out.
-  - Live status uses `role="status"`; toasts use `role="alert"`.
-
-## 15. Building a screen that was not drawn
-
-1. Decide what is on the canvas (nodes, widgets) and what floats (windows,
-   chat, toasts).
-2. For each widget, pick the kind from §7 and fill the frame, footer included.
-3. Apply attention: a black border and a glyph only where a signal exists.
-4. Mark every outside value, and say "missing" instead of guessing.
-5. Anything new the agent would write must go through an outline or an outline
-   addition first.
-6. Add the states from §13 that can happen here, then check motion (§12) and
-   accessibility (§14).
+- **Sizes:** all values are in `theme.css`. Rails sit 12 px from the edges;
+  the minimap is 20 px from the bottom.
+- **Motion:**
+  - flyouts slide 8 px in over 220 ms
+  - the full map and new objects fade and rise 4 px over 240 ms
+  - pulses fade in over 200 ms
+  - with reduced motion, all of these are instant
+- **At 1280 px:** the rails, minimap, chat and flyouts keep their size. The
+  canvas content re-centres, keeping at least 92 px from the left edge.
+- **Light theme only.**

@@ -16,34 +16,43 @@ records, shapes, views, widgets, rules, agents) plus **mods** that turn it
 into a product for one use case. Blocks are built and tested by us;
 customer-facing agents only compose tested blocks.
 
-**This slice: the contributor mod.** A person writes a brief ("I want to make
-my first contribution to this repo; I know Python; something small"), points
-at a GitHub repo, and Claude Code (connected to Conjury over MCP, reading
-GitHub read-only) proposes an outline, builds only what the brief needs once
-it is approved, and then helps the person work on one issue with that space
-as context.
+**This slice: the code mod. Conjury is an IDE, but a much better one.** You
+connect a GitHub repo; Claude Code (over Conjury's MCP server, reading GitHub
+read-only) maps it from your brief (questions → outline → approved build) as
+layers of nodes: repo → areas → parts → files. You explore it like an IDE,
+one layer at a time. There are no built-in purposes: what you want to do
+(contribute, study, review) you ask the agent for, and it composes widgets
+for it from tested widget blocks. When you work on an issue, Claude Code
+codes in your fork and Conjury shows the work live.
 
-## Design direction
-- Black and white; colour only for small signals (act now, watch, needs you,
-  changed). Light mode only.
-- A canvas of very small, very light dots. Free drag; the dots under a dragged
-  node darken slightly. Nodes are opaque.
-- A node's card shows only what needs attention; healthy nodes are quiet;
-  attention rolls up to parents.
-- **Clicking a node turns that node into its preview, in place**: it grows to
-  show what needs attention and the node's chat; the rest of the space becomes
-  mostly transparent. "Open" enters the node. (No separate preview window, no
-  ghost.)
-- No connection lines; relations show only on selection, as reason chips.
-- Floating, minimisable, draggable windows; no side panels.
+## Design direction (docs/architecture.md section 5a; docs/design/)
+- Three spaces, never mixed:
+  - **Map** (location): the node you're in, the nodes inside it and the
+    connections between them, one layer at a time; a depth trail
+    (breadcrumb, Backspace = up one level); a minimap (bottom-left, follows
+    you, drag to pan, minimal node cards) that expands to a full map
+    (status cards, pulse on hover; moving nodes only here); fog for
+    unexplored depth.
+  - **Canvas** (information): what is at the current layer: the repo's
+    bird's-eye view at the root, an area's code and material inside it, the
+    file on a file. Infinite, spread-out dotted sections, never stacked
+    lists; sections keep their places; the person can move them.
+  - **Panels** (action): thin icon rails left and right; widgets open as
+    compact flyouts; widgets fit the layer (scopes: universal, layer,
+    resource, task); information results go on the canvas as a temporary
+    section in focus.
+- Chat docked at the bottom centre; opening it fades the canvas.
+- Black and white; colour only for small signals. Light mode only. Dot
+  canvas; nodes opaque.
 - `docs/design/` is the reference; where it and this file disagree, ask.
 
-## Status (2026-12-02)
-- Merged: M0-M3 and M4a (the old learning product, superseded) and the v2
-  plan (#7). P0 (#8, the clickable prototype) is merged before G1; its
-  frontend is the scaffold for G3. Check git before starting.
-- All earlier milestone lists (N1-N4, S1, C1-C3, M1) and the Cartwheel test
-  case are retired. The milestones below follow `docs/architecture.md`.
+## Status (2026-12-07)
+- Merged: G1 kernel (#10), the rename (#11), G2 MCP server (#12), the Host
+  check (#13). G3 (#14) is open with fixes pending; merge it before G3.5.
+- The G3 frame (in-place preview, floating windows, widgets on the canvas,
+  the left panel) is superseded by the three spaces; its stream, API
+  client, brief/questions/outline flow, chat, attention and developer
+  screens carry over.
 
 ## Git workflow
 - Never commit or push to `main`. One branch per milestone, Conventional
@@ -114,33 +123,73 @@ as context.
 - Gap log and event inspector as plain developer screens.
 - Checkpoint: screenshots; wait for Apoorv.
 
-### G4 `feat/g4-contributor`: the contributor mod and the real run
-- Mod manifest: shapes (repository, area, issue, pull request, code
-  reference, guide, plan step, note), link kinds (touches, fixes, related,
-  part of), default views, contributor attention rules (maintainer replied,
-  someone else opened a PR for the issue, a contribution rule to follow).
-- Agent instructions for the mod: start from the brief; ask at most three
-  questions; propose an outline with reasons; build only that; read code
-  through GitHub's MCP (`get_file_contents`, `search_code`), never run the
-  repo's code; write only through Conjury's tools; never post to GitHub.
+### G3.5a `feat/g35a-layers`: layers, map and canvas
+Backend:
+- Node kinds for the code mod (repo, area, part, file) and an `explored`
+  state per node (lightly mapped: names and counts only) for fog.
+- Connections between sibling nodes as typed, labelled links (calls, uses,
+  reads/writes, checks); a layer endpoint returning the current node, its
+  children, the connections between them, and the depth trail.
+- Node card data at three densities (minimal, status, pulse) from attention,
+  counts and recent events.
+- Canvas objects: records placed in sections (dotted regions) on a node's
+  canvas; sections are movable by the person and never moved by the agent.
+- Widgets get a **scope** (universal, layer, resource, task) instead of a
+  canvas placement; the agent adds widgets through MCP (`add_widget` with
+  scope, view and binding); widgets that return information create a
+  temporary section.
+Frontend: the new frame from `docs/design/`: map with depth trail, minimap
+and full map; the canvas per layer; icon rails and flyouts; chat dock;
+temporary sections in focus. Remove the superseded G3 frame code.
+Checkpoint with screenshots from the scripted lumen run.
+
+Notes for G3.5a:
+- Build the backend first. Use the motion values in `theme.css` as
+  placeholders and stop before the frontend checkpoint: a motion spec
+  (`docs/design/motion.md`) is coming.
+- Layers are generic: every node with children is its own layer, even where
+  the design skipped one (the Rust wrapper) to keep the mockups short.
+- Canvas: edge auto-pan while dragging accelerates with distance into the
+  edge zone; no text selection and no browser context menu on the canvas.
+
+### G3.5b `feat/g35b-working`: working on code
+- Tasks (for example "work on #431") with task-bound widgets.
+- MCP tools for the coding step: `report_change` (file, diff, reason,
+  lines), `report_test_run` (name, result, output excerpt),
+  `request_scope_change` (an edit outside the task's files; the person
+  approves or declines in an approval card). Diffs and test output are
+  agent-sourced data (tainted), never run by Conjury.
+- File objects show live read-only diffs and an "agent editing" badge on the
+  map; Plan, Tests and Explainer widgets; review before commit (full diff
+  with explanations); a handoff with the push and PR commands for the
+  person to run.
+- Checkpoint with screenshots from the scripted run.
+
+### G4 `feat/g4-code-mod`: the code mod and the real run
+- Mod manifest: shapes (repository, area, part, file, issue, pull request,
+  guide, plan step, note), link kinds (calls, uses, reads/writes, checks,
+  touches, fixes, related), the widget blocks (Overview, Search, Navigator,
+  Activity, Area guide, Call path, File view, Explainer, History, Gather,
+  Issues, Plan, Tests), default widgets per layer, attention rules.
+- Agent instructions: start from the brief; ask at most three questions;
+  propose an outline with reasons; map wide and shallow first, deeper only
+  where the person goes or asks; choose widgets by layer; compose purpose
+  widgets (for example Issues and Plan for "I want to contribute") only on
+  request; read code through GitHub's MCP, never run the repo's code; write
+  only through Conjury's tools; never post to GitHub.
 - `docs/run.md`: how to run it (Conjury MCP plus GitHub's MCP server with a
-  read-only token, the Claude Code prompt), and how to work on the chosen
-  issue: in the user's own fork, Claude Code reads the issue node, ticks plan
-  steps and adds notes through Conjury; pushing, commenting and opening the
-  PR are the user's actions or need the user's confirmation.
-- `docs/run.md` must start the mapping run (brief → outline → build) with
-  only the Conjury and GitHub MCP tools allowed: no Bash, no file tools.
-  The outline gate only binds MCP calls, so a shell would get around it.
-  Shell access is only for the later "work on the issue" step, scoped to the
-  fork's folder.
+  read-only token, the Claude Code prompt). The mapping run starts with only
+  the Conjury and GitHub MCP tools allowed: no Bash, no file tools (the
+  outline gate only binds MCP calls). Shell access is only for the coding
+  step, scoped to the fork's folder; pushing and opening the PR are the
+  person's.
 - Dry run on a small public repo of your choice; then STOP. The real repo is
   chosen by Apoorv; that run is recorded together.
 - README: what is real and what is not yet. Open the PR and stop.
 
-Later (not this slice): an in-app agent with BYOK so chat works without
-Claude Code; live GitHub sync; the rest of the PM mod; proposals by
-jurisdiction; expressions and rules engine; multi-user; sandboxed scripts;
-more mods.
+Later (not this slice): an editable IDE view; an in-app agent with BYOK;
+live GitHub sync; the PM mod; a learning mod; proposals by jurisdiction;
+expressions and rules engine; multi-user; sandboxed scripts.
 
 ## Conventions
 - Run backend tests as `python -m pytest` with the venv active, or `make

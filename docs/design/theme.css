@@ -1,5 +1,7 @@
 /* Conjury theme: every value the screens use, as CSS variables.
-   Conjury is a visual workspace an agent (Claude Code, over MCP) builds from your brief.
+   Conjury: an IDE for understanding code. Four parts: MAP (how this layer fits
+   together), CANVAS (what is at this layer), WIDGETS (per layer, and asked), CHAT.
+   No packs, no lenses, no built-in purposes.
    Light mode only. Black and white; colour only for small signals.
    Fonts are free and self-hosted:
      npm i @fontsource/inter @fontsource/jetbrains-mono
@@ -26,12 +28,30 @@
 
   --color-border: #D4D4D0;           /* windows, quiet widgets */
   --color-border-control: #DCDCD8;   /* buttons, inputs, toolbar groups */
-  --color-border-node-quiet: #ABABA6;/* quiet node card */
   --color-border-strong: #141414;    /* nodes and widgets that need attention, focus, selected */
   --color-divider: #F0F0ED;          /* inside widgets and windows */
   --color-divider-row: #F3F3F0;      /* between rows */
-  --color-ghost-border: #BDBDB8;     /* approved but not built yet (dashed) */
-  --color-code-hot: #FFF4D6;         /* the line a code excerpt is about */
+  --color-section-border: #BDBDB8;   /* dotted section outline; quiet object border */
+  --color-section-focus: #141414;    /* temporary section in focus (darker, 2px dashes) */
+  --color-diff-add-bg: #F1F1EE;      /* added line; plus a 2px ink bar on the left */
+  --color-diff-del-text: #8A8A85;    /* removed line, struck through */
+  --color-path: #8A8A85;             /* call path between objects */
+  --color-path-edge: rgba(138, 138, 133, 0.55); /* dashed edge to a neighbouring layer */
+
+  /* ---- Map ---- */
+  --map-frame-border: 2px solid #141414;   /* the node you're in */
+  --map-edge-code: #6B6B67;                /* solid, 1.4px, arrow head */
+  --map-edge-tooling: #A3A39F;             /* dashed 4 4 */
+  --map-edge-label: 400 10.5px var(--font-mono); /* on --color-canvas, padding 1px 6px */
+  --map-stub-border: 1.5px dashed #8A8A85; --map-stub-h: 30px;
+  --activity-bar-w: 4px; --activity-bar-max-h: 17px; /* 6 bars, opacity 0.3 + v/14 */
+
+  /* ---- Next layer, not opened yet (hatched stub on the canvas) ---- */
+  --fog: repeating-linear-gradient(135deg, rgba(20, 20, 20, 0.055) 0 1px, transparent 1px 7px);
+  --color-diff-del-bg: #F7F7F5;
+  --color-code-lit: #E6E6E2;         /* lines lit from an Explainer entry */
+  --color-bubble-agent: #F5F5F2;     /* agent chat bubbles; yours are ink */
+  --color-note: #F7F7F5;             /* notes inside flyouts and popovers */
   --color-skeleton: #F0F0ED;
   --color-skeleton-shine: #E4E4E0;
 
@@ -75,15 +95,22 @@
 
   /* ---- Sizes ---- */
   --header-h: 56px;
-  --node-w: 300px; --node-quiet-w: 220px; --node-quiet-h: 52px;
-  --node-signal-row-h: 36px;         /* card h = 28 + 22 + 10 + n*36 + (n-1)*8 */
-  --widget-head-h: 44px; --widget-foot-h: 30px;
-  --window-w: 440px; --window-head-h: 48px;
-  --preview-w: 600px; --preview-h: 700px; /* a node grown into its in-place preview */
-  --preview-inset: 20px;             /* min distance from the canvas edge when clamped */
-  --chat-input-h: 40px; --chat-bubble-max: 88%;
-  --outline-mark-w: 16px; --outline-mark-h: 11px; --outline-indent: 18px;
-  --checkbox: 16px; --plan-row-pad-y: 9px;
+  --rail-w: 44px; --rail-inset: 12px; --rail-icon: 34px; --rail-icon-glyph: 16px;
+  --flyout-w: 340px; --flyout-gap: 10px;   /* flyout sits 10px from its rail (left/right: 66px) */
+  --flyout-head-h: 44px;
+  --minimap-w: 300px; --minimap-view-h: 176px; --minimap-inset: 20px;  /* bottom-left, 44px from the edge; fit-to-box zoom */
+  --minimap-pill-h: 22px; --minimap-pill-font: 9.5px;
+  --map-full-left: 356px; --map-full-right: 66px; --map-full-top: 16px; --map-full-bottom: 86px; /* beside the minimap */
+  --node-card-w: 220px; --node-card-h: 96px;   /* status card; pulse grows it downward */
+  --trail-hint-h: 20px;              /* the ⌫ up hint after the depth trail */
+  --issue-tag-h: 22px;               /* issue tag drawn by the asked Issues widget */
+  --popover-w: 292px; --chat-thread-max: 440px;
+  --file-canvas-w: 1120px; --file-card-w: 560px; --code-line-h: 19px;
+  --chat-dock-w: 540px; --chat-dock-h: 50px; --chat-dock-bottom: 20px;
+  --file-w: 210px;
+  --section-radius: 18px; --section-border: 1.5px; --section-focus-border: 2px;
+  --approval-w: 580px; --temp-section-w: 1220px; --handoff-w: 800px;
+  --checkbox: 16px;
   --control-h-sm: 28px; --control-h: 32px; --control-h-lg: 36px; --input-h: 40px;
   --row-h-dense: 32px; --row-h: 44px;
   --glyph: 8px; --glyph-lg: 10px;
@@ -101,19 +128,22 @@
   --shadow-rest: 0 1px 2px rgba(20, 20, 20, 0.05);
   --shadow-hover: 0 12px 30px rgba(20, 20, 20, 0.12);
   --shadow-window: 0 18px 50px rgba(20, 20, 20, 0.12), 0 1px 3px rgba(20, 20, 20, 0.05);
+  --shadow-flyout: 0 18px 50px rgba(20, 20, 20, 0.14);
+  --shadow-rail: 0 6px 20px rgba(20, 20, 20, 0.06);
   --shadow-pill: 0 8px 24px rgba(20, 20, 20, 0.10);
   --shadow-drag: 0 18px 40px rgba(20, 20, 20, 0.18);
   --shadow-toast: 0 16px 40px rgba(20, 20, 20, 0.14);
-  --shadow-preview: 0 24px 64px rgba(20, 20, 20, 0.16), 0 2px 6px rgba(20, 20, 20, 0.06);
+  --shadow-map-full: 0 24px 64px rgba(20, 20, 20, 0.16), 0 2px 6px rgba(20, 20, 20, 0.06);
   --ring-focus: 0 0 0 4px rgba(20, 20, 20, 0.08);
   --ring-new: 0 0 0 6px rgba(20, 20, 20, 0.10);
   --ring-flash: 0 0 0 5px rgba(20, 20, 20, 0.10);
 
   /* ---- Opacity ---- */
-  --opacity-preview-others: 0.22;    /* the rest of the space while a node is previewed in place */
-  --opacity-preview-dots: 0.35;      /* the dot field while a node is previewed in place */
-  --opacity-dim: 0.16;               /* unrelated nodes in relation focus */
-  --opacity-removed: 0.5;            /* an outline row you removed (struck through) */
+  --opacity-behind-focus: 0.14;      /* the layer behind a temporary section (Review, Handoff) */
+  --opacity-behind-map: 0.3;         /* the canvas behind the full map */
+  --opacity-dots-focus: 0.35;        /* the dot field behind any focus */
+  --opacity-under-flyout: 0.28;      /* objects a flyout covers */
+  --opacity-edge: 0.7;               /* a neighbouring layer's stub */
 
   /* ---- Motion ---- */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -123,10 +153,13 @@
   --dur-hover: 200ms;
   --dur-ui: 240ms;        /* toolbar, chips, dimming */
   --dur-enter: 420ms;     /* card/window entering */
-  --dur-move: 520ms;      /* cards sliding to new places (lens, sections, resize) */
+  --dur-move: 520ms;      /* cards sliding to new places (sections, resize) */
   --dur-window: 480ms;    /* window/chat resizing */
-  --dur-preview: 420ms;   /* node growing into its preview (left/top/width/height) */
-  --dur-preview-content: 260ms; --delay-preview-content: 180ms; /* content fades in after the card starts growing */
+  --dur-flyout: 220ms;    /* flyout slides 8px in from its rail */
+  --dur-focus: 260ms;     /* temporary section in, layer fading out */
+  --dur-map: 240ms;       /* full map opening (fade + 4px rise) */
+  --dur-pulse: 200ms;     /* pulse section appearing on a card */
+  --demo-step: 1500ms;    /* working demo: one phase every 1.5s */
   --dur-new: 1600ms;      /* "NEW" ring and highlight on things that just arrived */
   --dur-dots: 280ms;      /* dots fading out or back without a ripple */
   --dur-flash: 830ms;     /* dots flash on drop (180 full + 650 fade) */
@@ -136,13 +169,13 @@
   --ripple-life: 1300ms;
 
   /* ---- Layers ---- */
-  --z-canvas: 0; --z-items: 2; --z-dragging: 6; --z-toolbar: 8; --z-close-catcher: 8; --z-preview: 10;
-  --z-header: 9; --z-window: 14; --z-toast: 30; --z-tooltip: 30;
+  --z-canvas: 0; --z-items: 2; --z-focus-section: 4; --z-popover: 6; --z-minimap: 21;
+  --z-flyout: 13; --z-rail: 14; --z-chat: 15; --z-approval: 17; --z-map-full: 20; --z-header: 30;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --dur-enter: 0ms; --dur-move: 0ms; --dur-window: 0ms; --dur-preview: 0ms;
-    --delay-preview-content: 0ms; --dur-new: 0ms; --ripple-life: 0ms;
+    --dur-enter: 0ms; --dur-move: 0ms; --dur-flyout: 0ms; --dur-focus: 120ms;
+    --dur-map: 0ms; --dur-pulse: 0ms; --dur-new: 0ms; --ripple-life: 0ms;
   }
 }

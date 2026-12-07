@@ -1,9 +1,14 @@
-# Conjury architecture (draft 3, 2026-12-02)
+# Conjury architecture (draft 4, 2026-12-07)
 
-Product name: **Conjury** (renamed from Conjury on 2026-12-02; "space" and
+Product name: **Conjury** (renamed from Doctus on 2026-12-02; "space" and
 "node" stay as working terms). This document describes the
 **core platform** and how **mods** sit on it. It is the reference for all
 planning chats and for Claude Code. Decisions marked *open* still need Apoorv.
+
+Changes in draft 4: the three spaces (map, canvas, panels; section 5a) and
+the utility-first method for designing every mod (principle 10). Widgets
+move off the canvas into panels; nodes carry badges; the canvas holds the
+information objects of the current layer.
 
 Changes in draft 3: renamed to Conjury; the brief and outline step
 (section 4.10); the first slice is the contributor mod on GitHub; the
@@ -48,6 +53,11 @@ taint tracking; space organisation (section 4); design direction (section 5).
    brief and builds only what it needs (section 4.10).
 9. Agents never fake a capability: a missing block means "not possible yet",
    and the gap is logged.
+10. **Utility first, then the view.** For every mod, we play through a real
+    scenario (a person doing the objective, or watching an agent do it),
+    list what they need to know and do at each moment, and only then design
+    the most effective view for it. The view is chosen per mod; the three
+    spaces (section 5a) stay the same.
 
 ## 3. The kernel (atomic units)
 Eight units. Only the team adds or changes kernel units.
@@ -124,8 +134,16 @@ Eight units. Only the team adds or changes kernel units.
   document, table, list, checklist, board, timeline/Gantt, calendar, map,
   graph, chart, gallery, metric/progress, form and embed are saved view
   compositions in the block library. Agents can compose new views from atoms.
-- **Widget**: placement + view + binding (chosen records/cells, or a query).
-  Space-level trackers are widgets on the root node with cross-node queries.
+- **Widget** (revised 2026-12-07): a tool for acting on, explaining or
+  tracking things = view + binding + **scope**, shown in a **panel**, not
+  placed on the canvas. Scopes: universal (always available), layer/node
+  (available inside a node), resource-bound (appears when an object is
+  selected, for example a file), task-bound (for example "working on #431").
+  Every widget has a compact form (row) and a full form.
+- **Object**: an information item shown on the canvas of the current layer
+  (a file, a diagram, a flow, an issue pin): placement + view of a record.
+- **Badge**: a small informational or alert element on a node on the map
+  (attention signals, "agent writing cursor.rs", counts).
 
 ### 4.3 Behaviours
 - **Formulas and rollups**: computed cells.
@@ -181,7 +199,7 @@ Eight units. Only the team adds or changes kernel units.
   kinds, view compositions, widget templates, rules, connectors and mappings,
   agent instructions and tools, starter spaces, onboarding.
 - **Base mod**: note, document, image, link, table, checklist.
-- **Contributor mod (first slice)**: repository, area, issue, pull request,
+- **Code mod (first slice; section 5a)**: repository, area, issue, pull request,
   code reference (file, symbol, line range), guide (how to build, test and
   contribute), plan step, note; links: touches, fixes, related, part of;
   attention for a contributor (maintainer replied, someone else took the
@@ -223,6 +241,57 @@ compositions:
 - *Open*: direct relations only or chains; collapsible sections (discuss after
   the architecture).
 
+## 5a. The three spaces (decided 2026-12-07)
+Conjury for code is **an IDE, but a much better one**: you open a repo in it
+the way you open one in an IDE. It has no built-in purposes. What you want
+to do (contribute, study, review, evaluate) you ask the agent for, and it
+composes the widgets for it from tested widget blocks; a missing block is a
+logged gap. The screen separates three kinds of things:
+
+- **Map: the location space.** It shows the node you are in, the nodes
+  inside it, and the **connections between them** (how it fits together:
+  calls, uses, reads/writes), one layer at a time. A node with nothing
+  inside says so. A **depth trail** (breadcrumb) shows how deep you are
+  (lumen › Python bindings › Rust wrapper) and is how you go out, one level
+  or straight to the root; Backspace goes up one level; there is no separate
+  "up" button. Nodes carry attention signals and badges (what changed, what
+  is busy, what needs you, agent activity) at three densities: minimal (dot,
+  title, count), status (progress, due, counts) and pulse (the latest few
+  events, people); see the node-card example from the design sessions.
+  - **Minimap**: the same map, small, in a corner; centred on where you are
+    and following you; drag to pan; click a node to go there; nodes show
+    the minimal density.
+  - **Full map**: the minimap expanded; node cards at status density (pulse
+    on hover or selection); moving nodes happens only here.
+  - Unexplored depth shows as fog: mapped lightly until you or a widget go
+    there.
+  - No lens bar. "Changed" and "alive" are attention signals and badges;
+    anything more specific is a widget the agent builds on request.
+- **Canvas: the information space.** What is at the current layer. At the
+  root, the bird's-eye view of the whole repo (what it is, how the areas fit
+  together, how to build and run it). Inside an area, that area's code and
+  material; on a file, the file. Infinite, with spread-out dotted sections,
+  never stacked lists; sections keep their places, and the person can move
+  sections and the objects inside them.
+- **Panels: the action space.** Thin icon rails on the left and right
+  (Miro-like); click an icon to open its widget as a compact flyout, use it,
+  or watch the agent use it. Widgets fit the layer you are in (repo-level at
+  the root, area-level in an area, file-level on a file), chosen by the
+  agent by the rules for that layer, plus any the person asks for. Scopes:
+  universal, layer, resource-bound (a selected file), task-bound (a task
+  such as working on #431). A widget whose result is information puts it on
+  the canvas as a temporary section in focus, the rest faded.
+- The chat is docked at the bottom centre and fades the canvas when open.
+- Working on code: Conjury is the view, not the editor (for now). The agent
+  codes in the person's fork, reports each change (diff + reason) and test
+  run through MCP tools; files show live read-only diffs and an "agent
+  editing" badge; edits outside the task need approval; the person reviews
+  the full diff before commit and pushes and opens the PR themselves.
+- An editable IDE view is integrated later, after the first mod is complete.
+- Earlier designs put nodes, widgets and files on one canvas; that caused
+  the clutter. Built-in purposes (a Contribute pack, a "where I can help"
+  lens, built-in issue pins) were considered and dropped on 2026-12-07.
+
 ## 6. Attention and design direction
 - **Attention**: a node's preview shows only what needs attention, by
   severity (act now, watch, needs you, changed); a healthy node is quiet.
@@ -235,7 +304,9 @@ compositions:
   to show what needs attention and the node's chat, while the rest of the
   space becomes mostly transparent (still visible, not removed); "Open"
   enters the node (changed 2026-12-02; the separate preview window and ghost
-  are dropped).
+  are dropped). *Under revision 2026-12-07*: the preview and the frame are
+  being redesigned around the three spaces (section 5a); the dot canvas,
+  black-and-white look and signal colours stay.
 
 ## 7. Data model sketch (logical)
 - `nodes` (id, parent_id, title, policies, canvas settings)

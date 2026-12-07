@@ -1,374 +1,337 @@
 # Conjury screens: specs
 
-**The scenario:** a first-time contributor to the fictional repo
-`lumen-db/lumen`. The brief:
-
-> "I want to make my first contribution to lumen. I know Python well and a bit
-> of Rust. Find me something I can finish in a weekend, ideally in the Python
-> bindings or the docs, and help me understand the code around it."
-
-**Dates:** the build happens on Tue 1 Dec 2026. The "working on it" screen is
-Sat 5 Dec.
+**The scenario:** the fictional repo `lumen-db/lumen`, an embedded SQL
+database in Rust with Python, Node and Go bindings. The person knows Python
+well and a bit of Rust. They start by looking around and later say "I want
+to contribute", which leads to issue #431 ("fetchmany ignores size").
 
 **Files:**
-- All screens are 1440 × 900 (PNGs at 2× pixels) in `screens/`.
-- The source artboards are in `html/`. `CjSpace`, `CjBuild`, `CjIssue`,
-  `CjNew` and `CjDev` are the real components; `CJ*` files are thin wrappers
-  that set props.
-- Values come from `theme.css`; rules come from `rules.md`.
+- Screens are 1440 × 900 (PNGs at 2× pixels), except 09d at 1280 × 900.
+- The source is `html/CjIDE.dc.html`, one component. Its props:
 
-**Actors in events:**
-- **CC** is Claude Code, the agent.
-- **Cj** is the Conjury engine, which computes attention.
-- **You** is the person.
+| Prop | Values |
+|---|---|
+| `layer` | `root`, `area`, `file` |
+| `map` | `closed`, `full` |
+| `task` | `none`, `asked`, `taken`, `working`, `review`, `handoff` |
+| `fly` | `issues`, `plan`, `tests`, `expl`, `hist`, `fileview`, `guide` |
+| `pulse` | which node's pulse is open |
+| `issue` | `431` opens its popover |
+| `phase` | `play`, `0`, `3` |
+| `agent` | `on`, `off` |
+| `approval` | `yes` shows the approval card |
+| `width` | `1440`, `1280` |
+
+- The `I*.dc.html` files are wrappers that set those props.
+- The kit is `html/CjKit.dc.html`.
+
+**Actors:** **CC** is Claude Code. **You** is the person.
+
+**Everywhere:**
+- **Keys:** Backspace goes up one layer, M toggles the full map, Escape
+  closes the full map, flyouts and the popover.
+- **Clicks:**
+  - Click Python bindings (on the map or minimap) to go in.
+  - At the area layer, click Rust wrapper on the map to open cursor.rs.
+  - Click any crumb to go out.
 
 ---
 
-## 1 · New space: `01-new-space.png`, `01-new-space-connected.png`
+## 1 · Root: `01-root.png`, `01b-root-map.png`
 
-**What it shows:** two cards on the dot canvas.
+**Depth trail:** `lumen` · depth 1. **Summary:** "An embedded SQL database in
+Rust, with Python, Node and Go bindings · the whole repo from above".
+**Pill:** "Claude Code connected · idle".
 
-- **Your brief:**
-  - The title "What do you want to do?" and a 6-line brief box.
-  - Hints: what you know, what you want to finish, how much time.
-  - The repository field (`github.com/lumen-db/lumen`, "public · read-only"),
-    with "Conjury only reads it. Comments, pushes and PRs are yours to make."
-  - "Send to Claude Code".
-- **Connect an agent:**
-  1. MCP address `http://localhost:4317/mcp` with Copy.
-  2. `claude mcp add --transport http conjury \ http://localhost:4317/mcp`
-     with Copy.
-  3. Status.
-  - Below, what the agent may do (read and propose; write approved nodes only)
-    and may not do (delete, write outside the outline, comment, push or open a
-    PR without asking).
+**Canvas, the bird's-eye view:**
+- **What lumen is:** a paragraph, plus Rust, 214 files, 7 areas, v0.8.1, CI
+  passing, MIT.
+- **How a query travels:**
+  1. a program using lumen (dashed)
+  2. Bindings
+  3. Query layer
+  4. Storage engine
+  5. one file on disk (dashed)
+- **Build and run:**
+  - `cargo build --release`
+  - `maturin develop`
+  - `make test`
+  - `python examples/quickstart.py`
+- **Around the code:** Docs, Tooling and CI, Contributing.
 
-**States:**
-- **Waiting:** a pulsing blue ring, "Nothing has connected yet". Send is
-  disabled, with the hint "Connect an agent first".
-- **Connected:** a dark bar, "Claude Code connected · session 7f3a · 23 tools".
-  The header pill mirrors it.
+**Rails:**
+- Left: `REPO`, with Overview, Search, Navigator, Activity.
+- Right: `ASKED`, with only "+ Ask for a widget".
 
-**Steps pill row:** Brief → Questions → Outline → Build.
+**Chat placeholder:** "Ask about lumen… e.g. “I want to contribute”".
 
-**Interactions:**
-- Copy shows "Copied" for 1.6 s.
-- A demo control simulates the agent connecting.
+**Minimap:**
+- The lumen frame with the 7 areas as minimal pills and their connections.
+- Python, Query and CI carry gray rings (changed).
+- Docs has no connection.
 
-## 2 · Questions: `02-questions.png`, `02-questions-answered.png`
+**Full map (01b), the lumen frame:**
 
-**What it shows:**
-- "Claude Code has 2 questions before it proposes a space."
-- The brief, quoted.
-- "Read so far: … 14 files · 0 writes."
+| Card | Badges and notes |
+|---|---|
+| Python bindings | changed · cursor.rs |
+| Node bindings | — |
+| Go bindings | — |
+| Query layer | changed · 3 files since Tue |
+| Storage engine | — |
+| Docs | no connections |
+| Tooling and CI | changed · CI config, CI passing, "nothing inside to map · config files only" |
 
-**The questions:** each has a "Why it asks" line and radio choices.
-1. Do docs-only fixes count? (Why: 9 of the 23 fitting issues are docs only.)
-2. How much Rust are you happy to touch? (None / A little, in the binding
-   layer / Happy to work in the core.)
+Connections:
+- Python → Query `execute(sql)`
+- Node → Query `execute(sql)`
+- Go → Query `calls the C API`
+- Query → Storage `reads / writes pages`
+- Tooling → Query `builds and tests` (dashed)
 
-**Footer:**
-- "It doesn't ask what it can read for itself."
-- An optional free-text input.
-- The button reads "1 left to answer" (disabled) until both questions are
-  answered, then "Send answers". After sending, a dark status says
-  "drafting an outline… Still nothing written."
+## 2 · “I want to contribute”: `02-ask-contribute.png`
 
-**Rule:** at most 3 questions, so 2 is fine.
+The person typed "I want to contribute". The **chat thread** opens above the
+dock:
+- The message.
+- The agent's reply: "I added three widgets to the right rail. Issues shows
+  open issues next to the code they touch; Plan and Tests fill in once you
+  pick one."
+- A second reply: "For Python and a weekend, the best fits are in Python
+  bindings: 6 good first issues. Docs has 4…"
 
-## 3 · Outline approval: `03-outline.png`, `03-outline-edited.png`, `03-outline-approved.png`
+**Right rail:**
+- Issues (badge "new"), Plan and Tests appear under `ASKED`, each with a soft
+  ring.
+- The **Issues flyout** is open, by area:
+  - Python bindings 6 (best fit)
+  - Docs 4
+  - Node 1 (needs TypeScript)
+  - everywhere else 0
+- Its footer: "Added when you said “I want to contribute”".
 
-**What it shows:** a proposal panel (left) and the layout as dashed cards
-(right, "not built yet").
+**Elsewhere:**
+- **Pill:** "Claude Code · added 3 widgets".
+- **Full map:** Python bindings gains `6 issues · best fit`, Docs `4 issues`
+  and Node `1 issue`.
 
-**The panel:**
-- The brief and the answers.
-- Five rows:
-  - lumen (root, fixed).
-  - Getting started.
-  - Python bindings.
-  - Candidate issues.
-  - My issue ("created when you pick one").
-- Each row has "Why: …" tied to the brief and what it will contain, with
-  sources.
+## 3 · Inside Python bindings: `03-area.png`, `03b-area-issues.png`
 
-**"Left out, because your brief doesn't ask for them":** Storage engine, Query
-planner, Releases, CI history, Community, Node and Go bindings.
+**Depth trail:** `lumen › Python bindings` · depth 2. **Summary:** "PyO3
+wrapper that turns lumen’s Rust core into a Python package · 23 files, 4
+parts".
 
-**Footer:**
-- A lock line: "Nothing is built until you approve. So far the agent has only
-  read the repo: 14 files, 0 writes."
-- An "Ask for changes" input.
-- "Approve and build N nodes".
+**Canvas sections:**
 
-**States:**
-- **Edited:** a note on Python bindings, and Candidate issues removed (struck
-  through at 50%, its dashed card at 15%, the count down to 4).
-- **Approved:** a dark bar, "Approved at 14:02. Claude Code may now write these
-  5 nodes, and nothing else", with Undo. The cards turn solid ("Being built
-  now"), the step row moves to Build and the header reads "Claude Code is
-  building".
+| Section | Contents |
+|---|---|
+| Python API | `__init__.py`, `cursor.pyi` |
+| Rust wrapper | `cursor.rs` (changed yesterday), `connection.rs` |
+| Tests | `test_cursor.py` |
+| Build | `pyproject.toml` |
+| Material | README excerpt (PEP 249), CONTRIBUTING excerpt |
 
-## 4 · Live build: `04-build-early.png`, `-issues`, `-pick`, `-attention`, `-done`
+**Call path:**
+- a program using lumen → `__init__.py` → `cursor.pyi` → `cursor.rs`
+  (`PyO3`).
+- A dashed path `next_rows(n)` leads to the hatched Query layer stub.
 
-**What it shows:** the approved outline filling in. It plays on load, and
-"Replay build" restarts it.
+**Rails:**
+- Left: `AREA` (Area guide, Call path), then `ANY` (Search, Navigator,
+  Activity).
 
-**Elements:**
-- **Top-left pill:** "Building your approved outline · n of 5 nodes · writes
-  outside it are refused".
-- **Unbuilt nodes:** dashed cards with "not built yet".
-- **The root card** "lumen, in three lines" writes its lines one by one.
-- **Each node** arrives with a dot ripple, a ring and NEW, and counts up
-  ("182 issues read · 23 fit · 5 ranked"). A "writing" mark shows on the node
-  being written to.
-- **Activity window:**
-  - Stages named after the outline: lumen, Getting started, Python bindings,
-    Candidate issues, Your pick, My issue, Attention.
-  - Counts: records, n of 5 nodes, events, gaps.
-  - Events newest first, with avatars CC, Cj and You, and the clock time.
+**Minimap:**
+- The Python bindings frame with Python API, Rust wrapper, Tests and Build.
+- Connections `calls (PyO3)`, `uses` and `compiles (maturin)`.
+- A `Query →` stub on the right.
 
-**The pick:**
-1. The build stops for one decision.
-2. The header reads "Waiting for you · pick an issue", and the stage chip turns
-   blue-tinted.
-3. A card under Candidate issues lists the top 3 with why each fits.
-4. You pick #431, and the agent creates My issue.
+**03b, with the Issues widget:**
+- **Issue tags** sit on the files:
 
-**After the pick:**
-1. A gap is logged (diff view of PR #402).
-2. The engine computes attention, and signals slide into the cards:
-   - needs you: @tkade replied on #431
-   - watch: #377 got a PR
-   - watch: commits must be signed off
-   - changed: cursor.rs changed on main yesterday
-3. Done: "Built by Claude Code in 3 min 37 s". The roll-up chips appear.
+| Issue | File |
+|---|---|
+| #431 | `cursor.rs` |
+| #440 | `cursor.pyi` |
+| #436 | `connection.rs` |
+| #444 | `test_cursor.py` |
 
-**Interactions:** drag nodes at any time; move or minimise Activity.
+- **The #431 popover** is open:
+  - "good first issue · opened 5 d ago by @mira" and the title "fetchmany
+    ignores size".
+  - The problem: `fetchmany(2)` returns 100 rows.
+  - @tkade's reply: "size should win over arraysize, per PEP 249".
+  - "Why it fits you: Python, one Rust file, about a weekend".
+  - **Take #431** and Open on GitHub ↗.
+  - Take moves you to screen 4.
 
-## 5 · Root space: `05-root.png`
+## 4 · #431 taken: `04-take-plan.png`, `04b-plan-approved.png`
 
-**What it shows:**
-- The roll-up chips: 1 needs you, 2 watch, 1 changed.
-- "Click a node to preview it in place."
-- The root card with three lines and its provenance ("from README.md and
-  GitHub · ↗ outside data").
+**What changes:**
+- **Task chip:** "#431 · plan".
+- **Pill (blue ring):** "Claude Code · plan ready · waiting for you".
+- **Tag on `cursor.rs`:** "#431 · yours", filled ink.
+- **Plan:** its rail badge shows 7 with a blue ring, and the flyout is open.
 
-**The four nodes:**
-- Getting started: watch, sign-off.
-- Python bindings: changed, cursor.rs.
-- Candidate issues: watch, #377 taken.
-- My issue: needs you, @tkade replied.
+**The 7 steps:**
 
-There are no quiet nodes in this space; any quiet node would show its title
-only.
+| # | Step | Detail | Who |
+|---|---|---|---|
+| 1 | Claim it on GitHub | — | You |
+| 2 | Reproduce | `fetchmany(2)` on 100 rows | CC |
+| 3 | Write a failing test | — | CC |
+| 4 | Fix fetchmany in cursor.rs | — | CC |
+| 5 | Run make test-python | — | CC |
+| 6 | Update the stub if needed | — | CC |
+| 7 | Commit, push, open the PR | "Conjury never writes to GitHub" | You |
 
-## 6 · In-place preview: `06-preview.png`, `06-preview-getting-started.png`, `06-preview-no-agent.png`
+**Plan note:** "Claude Code works in your fork. Conjury only shows its work.
+Nothing starts until you approve." Buttons: **Approve plan** / Ask for
+changes.
 
-**What it shows:** clicking My issue grows that card in place to 600 × 700,
-clamped to the canvas, so it grows leftwards here.
+**04b:** after approving, a dark bar reads "Approved · Claude Code starts with
+step 2". The pill becomes "Claude Code · starting step 2".
 
-**The rest of the space:** fades to 22% and the dots to 35%.
+## 5 · Minimap and full map, side by side: `05-map.png`
 
-**Inside the preview:**
-- The title and "#431 · Python: Cursor.fetchmany() ignores the size argument",
-  with Open and ×.
-- A needs-you strip quoting @tkade ("@tkade on issue #431 · from GitHub ↗
-  outside data").
-- Fact chips: 0 of 7 plan steps, 3 files mapped, 2 related, 1 note.
-- **Chat**, "the agent here sees this node only":
-  - an agent message
-  - your question
-  - action lines (Read cursor.rs 120–170; Read PR #402)
-  - the agent's answer
-  - an input
+**The moment:** during #431, at the Python bindings layer, with Claude Code
+editing cursor.rs (step 4 of 7).
+- **Minimap:** Rust wrapper has the pulsing ink dot and Tests the red dot.
+- **Full map:** the frame "Python bindings · 4 parts · you are here" with
+  four status cards:
 
-**No agent connected:** a dashed panel reading "No agent connected. Connect
-Claude Code to chat. The plan, the code map and your notes in this node still
-work without it." It has a Connect button, and the input is greyed out with
-`aria-disabled`.
+| Card | Badges and notes |
+|---|---|
+| Python API | 2 files |
+| Rust wrapper | `Claude Code editing`, `cursor.rs +2 −1`; its pulse is open |
+| Tests | red, `new test failing, as planned` |
+| Build | "nothing inside to map · pyproject.toml only" |
 
-**Interactions:**
-- Click any node to preview it.
-- Click outside, or ×, to shrink it back.
-- Open enters the node (screen 7).
-- A demo control toggles the agent.
+- **Rust wrapper's pulse:**
+  - now: Claude Code editing cursor.rs, line 142
+  - yesterday: @tkade changed cursor.rs (9f2c1d)
+  - 3 d: PR #402 merged
+  - people: CC, tk, jl
+- **Connections:** `calls (PyO3)`, `uses` and `compiles (maturin)`.
+- **Stubs:** ← a program using lumen (`import lumen`) and Query layer →
+  (`next_rows(n)`).
+- **Right rail:** Issues 4, Plan 3/7, Tests ✕.
 
-## 7 · Inside My issue: `07-inside-my-issue.png`, `07-record-cursor-rs.png`
+## 6 · File layer, cursor.rs: `06-file.png`, `06b-file-map.png`
 
-**Breadcrumb:** lumen / My issue.
+**Depth trail:** `lumen › Python bindings › Rust wrapper › cursor.rs` · depth
+4. **Summary:** "The Python Cursor, written in Rust with PyO3 · 212 lines ·
+fetchone, fetchmany, fetchall".
 
-**Five widgets:**
-- **The issue (CARD):**
-  - #431 by @jlin, with labels python, good first issue, no assignee.
-  - A two-line discussion summary.
-  - The @tkade reply as a needs-you strip.
-  - Footer: "summary by Claude Code from 4 comments ↗ outside data".
-- **Code map (MAP):**
-  - `bindings/python/src/cursor.rs`: fetchmany, ~line 140. Gray signal:
-    changed on main yesterday.
-  - `bindings/python/lumen/cursor.pyi`: the stub.
-  - `tests/python/test_cursor.py`: 14 tests, none for size.
-  - A one-line call path from Python to the core.
-  - Each row opens a record window.
-- **Related (LIST):** PR #402, merged, same file, a pattern to copy; #388,
-  closed, same class.
-- **Plan (CHECKLIST):** 7 steps, 0 done:
-  1. claim with a comment
-  2. reproduce
-  3. failing test
-  4. fix
-  5. make test-python
-  6. update the stub
-  7. sign off and open the PR
-- **Notes (NOTES):** your note, with an input.
+**Canvas:**
+- **The code card:** lines 128–153 of `cursor.rs`. Line 138 (`fn fetchmany`)
+  carries "◎ #431" from the Issues widget.
+- **Left, Called from:** the `cursor.pyi` signature (line 41) and "a program
+  using lumen" (`rows = cur.fetchmany(2)`).
+- **Right:**
+  - Checked by: `test_cursor.py`, "checks only the default size · 14 tests
+    pass".
+  - Calls: a hatched `Executor::next_rows` (Query layer, not opened yet).
 
-**Chat:** minimised to a pill.
+**Rails:**
+- Left: `FILE` (File view, Explainer, History), then `ANY`.
+- The **History** flyout is open: 4 commits, each with its hash, author and
+  age.
 
-**Record window for cursor.rs:**
-- FILE tag, path, "main @ 9f2c1d · 312 lines".
-- A gray strip: changed on main yesterday, lines 108–112.
-- An excerpt of lines 136–150, with line 142 `let n = self.arraysize;`
-  highlighted.
-- The agent's reading of line 142, marked derived.
-- Cells, each with its mark:
-  - Last change: ↗ outside.
-  - Wraps: ↗ derived.
-  - Tests for it: ƒ computed.
-  - Owner: "missing: no CODEOWNERS entry for bindings/", —.
-- Footer: Open on GitHub ↗, Copy path, "You edit in your editor. Conjury never
-  changes the file."
+**Full map (06b), "cursor.rs · 5 items":**
+- **Cards:** struct Cursor, fn fetchone, fn fetchmany (with
+  `#431 · size ignored`; its pulse is open), fn next_batch, fn fetchall
+  (changed yesterday).
+- **Connections:**
+  - fetchone, fetchmany and fetchall each `calls` next_batch
+  - fetchmany `reads arraysize` from Cursor
+- **Stubs:** ← cursor.pyi (`fetchmany()`) and Executor → (`next_rows(n)`).
+- **Empty nodes:** every function card says "nothing inside to map".
 
-## 8 · Working on it: `08-working.png`
+## 7 · Agent working in cursor.rs: `07-working-start.png` → `07d-explainer-hover.png`
 
-**Timing:** Sat 5 Dec. It plays on load.
+The screen plays on load; "Demo · replay" in the file header restarts it.
+The Explainer flyout is open on the left.
 
-**Plan ticks:**
-1. "Claim it" by **You** at 14:31 ("comment posted by you on GitHub").
-2. "Reproduce" by **Claude Code** ("got 100 rows").
-3. "Write a failing test" by **Claude Code** (test_fetchmany_respects_size
-   fails, as expected).
-4. "Fix fetchmany" by **Claude Code** (1 line changed; your new test passes).
-5. "Run make test-python" is running ("212 tests so far").
+| Phase | File card | Checked by | Pill, chip, rails |
+|---|---|---|---|
+| 0 (start) | Line 141 `let n = self.arraysize;` is lit with "◂ Claude Code" | ✕ failed · 14:46 · got 100 rows, expected 2 | step 4 of 7 · fixing fetchmany; Plan 3/7; Tests ✕ |
+| 1 | Line 141 struck; added `let n = size.unwrap_or(self.arraysize);` ① and `if n == 0 { return Ok(rows); }` ② | unchanged | Explainer gets ① and ② (badge 2) |
+| 2 (mid) | unchanged | … running again (pulsing ink dot) | step 5 of 7 · running the suite; Plan 4/7 |
+| 3 (done) | unchanged | ✓ passed · 14:52 | step 5 of 7 · tests passed; Plan 5/7; Tests ✓; Explainer gets ③ (badge 3) |
 
-**Header pill:** dark, "Claude Code is running tests".
+**Throughout:**
+- The file header shows "branch fix-fetchmany-size" and a "live · your fork"
+  pill.
+- The minimap shows the fetchmany pill with the pulsing ink dot.
 
-**A note arrives:** "size=0 returns [] in sqlite3, and @tkade agreed… Added a
-case to the test", by Claude Code, from the sqlite3 docs, ↗ outside data.
+**07d:** hovering Explainer ① darkens its line in the file.
 
-**Activity "in My issue":** each tick and the note as events, with CC and You
-avatars. The progress bar reads 4 of 7.
+## 8 · Review and handoff: `08-review.png`, `08b-handoff.png`
 
-## 9 · Asking for more later: `09-ask-for-more.png`, `09-ask-for-more-approved.png`
+**Review (at the Python bindings layer):**
+- **Task chip:** "#431 · review".
+- **Pill (blue ring):** "Claude Code · done · waiting for your review".
+- **Plan badge:** 6/7, with a blue ring. Step 6 reads "skipped: the stub
+  already says int | None".
+- **Temporary section:** "#431 · Review before you commit" with "2 files
+  changed · +19 −1 · cursor.pyi unchanged". The layer behind fades to 14%.
+  - **cursor.rs diff** (+2 −1), with notes ① and ②.
+  - **test_cursor.py diff** (+17): a parametrised test for 2, 0 and None,
+    with note ③.
+  - **Checks:** "make test-python · 418 passed · new test passes · lint
+    clean".
+  - **Buttons:** Ask for changes in chat / **Approve and commit** (which goes
+    to 08b).
 
-**The root chat** docks into free canvas space and never covers a node that
-needs you. Its header reads "the agent here sees the whole space".
+**Handoff:** a temporary section, "#431 · Committed. Push and open the PR
+yourself."
+- Commit `4e1a9c0`, "Make fetchmany respect size (#431)", signed off.
+- The commands, each with Copy:
+  - `git push -u origin fix-fetchmany-size`
+  - `gh pr create --repo lumen-db/lumen …`
+- "Conjury never writes to GitHub. Plan step 7 is yours; it ticks when the PR
+  shows up on lumen-db/lumen."
 
-**The exchange:**
-1. You: "Also map the Node bindings. I might do a second fix there after
-   #431."
-2. Action lines: read bindings/node/ (9 files); checked the outline: no Node
-   bindings.
-3. The agent: it's a new node, so it needs your approval first.
-4. An **outline addition** card: "+1 node · nothing removed or changed".
-   - The row "+ Node bindings" with Why and contents.
-   - "The 4 nodes you have stay as they are."
-   - "Approve and add 1 node" / "Not now" / "0 writes so far".
-5. On the canvas, a dashed proposed card "Node bindings · proposed · not built
-   until you approve".
+## 9 · States
 
-**Approved:**
-- A dark bar: "Added at 16:12. Claude Code may write Node bindings, nothing
-  else new", with Undo.
-- The card turns solid with a ring and "writing".
-- Action lines: created node; mapping 9 files…
+**09a · No agent connected:** `09a-no-agent.png`
+- The root, with the pill "No agent connected" (dashed, gray ring).
+- The dock is dashed: "No agent connected · the map, canvas and widgets still
+  work", with **Connect Claude Code**.
+- "Ask for a widget" is dimmed.
 
-## 10 · Developer screens and states
+**09b · The agent asks to go outside the task:** `09b-outside-task.png`
+- The file layer after the fix.
+- **The approval card** (blue ring) above the chat:
+  - "Claude Code wants to edit a file outside #431"
+  - `query/src/executor.rs · Query layer · not in the plan`
+  - the agent's reason in quotes
+  - "It changes nothing until you answer."
+  - Keep to the plan / Allow this edit / Ask why in chat
+- **Executor::next_rows** gets a blue ring and "Claude Code asks to edit
+  this".
+- **Pill:** "Claude Code · waiting for you".
 
-**Gap log:** `10a-gaps.png`, `10a-gaps-open.png`.
-- Columns: when, what the agent asked for, the missing block (VIEW, TOOL,
-  WRITE, EXPR or CONNECTOR), node, times, status.
-- The five gaps:
-  - diff view of a PR
-  - CODEOWNERS parsing
-  - post the claim comment (WRITE, **Won't do**: Conjury never writes to
-    GitHub)
-  - streaming test output
-  - maintainer reply speed
-- A row expands to the agent's words and what it did instead.
+**09c · A flyout over a busy canvas:** `09c-flyout-busy.png`
+- The Tests flyout is open on the right over the file layer.
+- The right column under it fades to 28%. The code stays readable.
 
-**Event inspector:** `10b-events.png`, `10b-events-open.png`.
-- Filters: node, actor, source, only refused.
-- "Showing 20 of 41 events".
-- The refused row `node.create Query planner` is red-tinted, with the
-  operation struck through.
-- It expands to JSON with `"status": "refused"`,
-  `"validator": "outline.approved_only"` and
-  `"outline": "approved 14:02 · 5 nodes"`.
-
-**No agent connected:** `10c-no-agent.png`. The root, with the hollow-ring pill
-"No agent connected". Previews still open and show the dashed chat panel
-(screen 6).
-
-**Agent disconnected mid-build:** `10d-disconnected.png`.
-- The build is frozen while ranking issues.
-- An outline pill with the watch glyph: "Claude Code disconnected · build
-  paused".
-- Activity shows "Paused · connection lost", and the current stage chip is
-  outlined.
-- My issue stays dashed.
-- A toast: "Lost the connection to Claude Code at 14:03:29 … Nothing is
-  half-written … lumen, Getting started and Python bindings are done", with
-  "Copy the reconnect command" and "Keep what is here".
-
-**Write refused, outside the approved outline:** `10e-write-refused.png`.
-- A red-tinted Activity row: "Refused: create node 'Query planner' · not in
-  the outline you approved · nothing changed".
-- A toast offering "Ask for Query planner", which starts an outline addition,
-  or Dismiss.
-
-**Empty node:** `10f-empty-node.png`.
-- My issue before a pick: a dashed region, "Nothing in My issue yet", and how
-  it fills.
-- "Pick from Candidate issues" / "Ask Claude Code to suggest one".
-- "Approved in the outline at 14:02 · created empty, by design".
+**09d · Laptop width:** `09d-1280.png`
+- The working file layer at 1280 px.
+- The rails, minimap, chat and pills keep their size. The canvas content
+  re-centres.
 
 ## Kit: `kit.png`
 
-**Node cards:**
-- quiet
-- needs you, watch, changed, act now
-- just arrived (NEW)
-- being written
-- approved but not built (dashed)
-- dragging, with the landing spot and darker dots
-- behind a preview (22%)
-- keyboard focus
-
-**In-place preview:**
-- compact → grown, with the attention strip, facts and chat
-- the chat with no agent
-- action lines
-
-**Outline rows:** normal, with a note, removed, addition; the lock line and the
-approved bar.
-
-**Plan checklist:** done by you, done by the agent (fresh), running, to do.
-
-**Windows and records:**
-- the floating Activity window with every event-row type (CC, You, Cj
-  attention, refused, gap)
-- minimised pills
-- a record window with a code excerpt and cells (↗ outside, ↗ derived,
-  ƒ computed, — missing)
-
-**Controls:**
-- roll-up chips and agent pills
-- buttons, including disabled
-- inputs
-- radio answer choices
-
-**Other:**
-- toasts (refused, disconnected)
-- the empty node
-- the widget frame
+The kit covers:
+- the four parts (map, canvas, widgets, chat)
+- the depth trail at depths 1, 2 and 4
+- map anatomy: frame, children, labelled connections, stubs, empty nodes
+- the three card densities
+- signals and badges
+- canvas objects per layer
+- rails per layer and `ASKED` states, with badges
+- flyout anatomy and the widget table
+- the chat dock, with and without an agent
+- status pills and the task chip
+- the approval card, the minimap and the temporary section

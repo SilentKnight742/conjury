@@ -1,66 +1,77 @@
-# Test case: lumen, a first open-source contribution (fictional)
+# Test case: lumen (fictional)
 
-The reference case for the first slice: design mockups, fixtures, tests. The
-repo and people are made up. The real run uses a real repo that Apoorv and
-Claude pick after the build.
+The reference case for the code mod: design mockups, fixtures, the scripted
+run and tests. The repo and people are made up. The real run uses a real repo
+that Apoorv and Claude pick after the build.
 
 ## The repo
 `lumen-db/lumen`: a mid-size embedded database written in Rust, with Python,
 Node and Go bindings. About 180 open issues, 40 open PRs, 60 contributors.
-Top-level folders: `engine/` (storage: pages, WAL, compaction), `query/`
-(parser, planner, executor), `bindings/python`, `bindings/node`,
-`bindings/go`, `tools/`, `docs/`. Has a CONTRIBUTING.md (sign commits with
-`-s`, run `make test-python` for binding changes, one issue per PR, comment on
-an issue before starting work on it).
+CONTRIBUTING.md: sign commits with `-s`, run `make test-python` for binding
+changes, one issue per PR, comment on an issue before starting work on it.
 
-## The user and the brief (the first thing they type)
-> I want to make my first contribution to lumen. I know Python well and a bit
-> of Rust. Find me something I can finish in a weekend, ideally in the Python
-> bindings or the docs, and help me understand the code around it.
+## The brief (the first thing the person types)
+> I'm new to lumen. Map it so I can understand how it works. I know Python
+> well and a bit of Rust.
 
-The agent may ask up to three short questions first, for example: "Docs-only
-fixes count?" (yes), "OK with touching Rust in the binding layer?" (a little).
+The agent may ask up to three short questions (for example "Go deep into the
+bindings first, since you know Python?").
 
-## The outline the agent proposes (approved before anything is built)
-Only what the brief needs. Nothing about compaction, releases, CI history or
-the community, because the brief does not ask for it.
-- **lumen** (root): what the repo is, in three lines.
-  - **Getting started**: how to build and test the Python bindings; the
-    contribution rules that apply (sign-off, test command, comment first).
-  - **Python bindings**: the area the brief points at, its main files and how
-    they map to the Rust core.
-  - **Candidate issues**: five issues ranked for this person, each with why it
-    fits (label, size, no assignee, no open PR, recent maintainer activity).
-  - **My issue** (created once the user picks one): #431.
+## The layers the agent maps (wide and shallow first)
+- **lumen** (repo). Canvas: what lumen is, how the areas fit together, how
+  to build and run it.
+  - **Storage engine** (area: pages, WAL, compaction; Rust, large, busy)
+  - **Query layer** (area: parser → planner → executor; Rust, busy)
+  - **Python bindings** (area; Rust via PyO3 + Python, small)
+    - **Python API** (part): `lumen/__init__.py`, `lumen/cursor.pyi`
+    - **Rust wrapper** (part): `src/connection.rs`, `src/cursor.rs`,
+      `src/types.rs`
+    - **Tests** (part): `tests/python/test_cursor.py`
+    - **Build** (part): `pyproject.toml`
+  - **Node bindings**, **Go bindings** (areas; small, quiet)
+  - **Docs** (area)
+  - **Tooling and CI** (area; internal)
+- Connections at the root: a program using lumen → each binding → Query
+  layer (calls) → Storage engine (reads, writes). In Python bindings:
+  Python API → Rust wrapper (PyO3) → Query layer (outside); Tests → Python
+  API (checks). In Rust wrapper: connection.rs → cursor.rs (creates),
+  cursor.rs → types.rs (uses).
+- Fog: everything is lightly mapped except where the person has gone.
 
-## The chosen issue
-**#431 "Python: `Cursor.fetchmany()` ignores the `size` argument"**, labels
-`bindings/python`, `good first issue`. Opened 9 days ago; a maintainer (@tkade)
-replied: "Probably in the PyO3 wrapper; a test in `tests/python/test_cursor.py`
-would be great."
-Inside the **My issue** node:
-- The issue and a short summary of the discussion.
-- Code map: `bindings/python/src/cursor.rs` (`fetchmany`, line ~140),
-  `bindings/python/lumen/cursor.pyi` (type stub), `tests/python/test_cursor.py`.
-- Related: PR #402 (merged, added `fetchall`, same file, a good pattern to
-  copy); issue #388 (`arraysize` default, closed).
-- Plan (checklist): comment on the issue to claim it; reproduce; write a
-  failing test; fix; run `make test-python`; update the type stub; sign off
-  and open the PR.
-- Notes (the user's own).
+## Widgets by layer (defaults; more on request)
+- Repo: Overview, Search, Navigator, Activity.
+- Area: Area guide, Call path, Search here.
+- File: File view, Explainer, History.
+- Universal: Gather, Packages and docs (concept).
 
-## Attention, from the contributor's point of view
-- **needs you (blue)**: the maintainer replied on #431 two hours ago.
-- **watch (amber)**: on Candidate issues, someone opened a PR for #377 an hour
-  ago (no longer a good pick).
-- **watch (amber)**: Getting started: commits must be signed off.
-- **changed (gray)**: PR #402's file was edited on main yesterday.
+## Then: "I want to contribute"
+The person asks the agent in chat. The agent adds an **Issues** widget
+(issues matched to the brief, each shown with the code it touches) and,
+once one is chosen, task widgets (**Plan**, **Tests**, **Explainer**).
+- The chosen issue: **#431 "Python: `Cursor.fetchmany()` ignores the `size`
+  argument"** (`bindings/python`, `good first issue`, 9 days old). Maintainer
+  @tkade: "Probably in the PyO3 wrapper; a test in
+  `tests/python/test_cursor.py` would be great."
+- Gather for #431: `cursor.pyi` (signature) → `cursor.rs` ~line 140 (the
+  bug) → the query layer's `executor.rs` (fetch; lightly mapped) →
+  `test_cursor.py` (checks only the default), in call order.
+- Related: PR #402 (merged, added `fetchall`, same file, a pattern to copy).
+- Plan: claim the issue with a comment (you); reproduce; failing test; fix;
+  `make test-python`; update the stub if needed; sign off, push and open the
+  PR (you).
+
+## Working on it
+Claude Code works in the person's fork. Conjury shows each change as a live
+read-only diff (line 142 `let n = self.arraysize;` becomes
+`let n = size.unwrap_or(self.arraysize);` plus `if n == 0 { return Ok(rows); }`),
+the new test failing (got 100 rows, expected 2) and then passing, and one
+explanation per change. An edit outside the task's files needs approval.
+The person reviews the full diff before the commit, and pushes and opens the
+PR themselves. Conjury never writes to GitHub.
+
+## Attention (what nodes show)
+- needs you: @tkade replied on #431 (once the person has taken it).
+- changed: `cursor.rs` changed on main yesterday; PR #402's file edited.
+- busy: Storage engine and Query layer (recent commits).
+- agent: "editing cursor.rs" while the agent works.
 - Everything else quiet.
-
-## Working on the issue
-The user works in their own fork on their machine with Claude Code, which is
-connected to Conjury. Claude Code reads the My issue node for context, ticks
-plan steps and adds notes through Conjury's tools as work progresses. Anything
-that leaves the user's machine (commenting on the issue, pushing, opening the
-PR) is done by the user, or by Claude Code only after the user confirms.
-Conjury itself never writes to GitHub.
