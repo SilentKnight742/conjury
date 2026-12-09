@@ -30,3 +30,6 @@ coverage/
 .vscode/
 .DS_Store
 docs/demo/frames/
+
+# Local Claude Code settings
+.claude/settings.local.json
