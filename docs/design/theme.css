@@ -1,181 +1,126 @@
 /* Conjury theme: every value the screens use, as CSS variables.
-   Conjury: an IDE for understanding code. Four parts: MAP (how this layer fits
-   together), CANVAS (what is at this layer), WIDGETS (per layer, and asked), CHAT.
-   No packs, no lenses, no built-in purposes.
-   Light mode only. Black and white; colour only for small signals.
+   Conjury is an IDE for understanding code. One frame: the CANVAS of the layer you
+   are at (with its MINIMAP and the full map), RAILS of widgets, and the CHAT (dock,
+   thread, live line). Light only. Black and white on a mist ground; colour only
+   for four signals: red failing, amber watch, blue ring needs you, gray ring changed.
+   There is no green: passing and healthy stay quiet (an ink check, no ring, no badge).
    Fonts are free and self-hosted:
      npm i @fontsource/inter @fontsource/jetbrains-mono
-     import "@fontsource/inter/400.css"; import "@fontsource/inter/500.css";
-     import "@fontsource/inter/600.css"; import "@fontsource/jetbrains-mono/400.css";
-     import "@fontsource/jetbrains-mono/500.css";
-   Contrast: every text/background pair below meets WCAG AA (4.5:1) at the sizes used. */
+   Contrast: every text/background pair below meets WCAG AA (4.5:1) at the sizes used,
+   except --color-text-disabled, which is never used for information. */
 
 :root {
-  /* ---- Ink and surfaces ---- */
-  --color-ink: #141414;              /* primary text, strong borders, primary buttons */
+  /* ---- Ink and text ---- */
+  --color-ink: #141414;              /* text, strong edges, primary buttons, ink rings, the agent's dot */
   --color-ink-on: #FFFFFF;           /* text on ink */
-  --color-text: #2E2E2E;             /* body text inside cards */
-  --color-text-2: #3D3D3A;           /* secondary text, quiet titles */
-  --color-text-muted: #5C5C5C;       /* meta, labels */
-  --color-text-faint: #77776F;       /* provenance lines, footers (4.6:1 on white) */
-  --color-text-disabled: #A3A39F;    /* disabled only; never for information */
+  --color-text: #2E2E2E;             /* body text in cards */
+  --color-text-2: #3D3D3A;           /* secondary text */
+  --color-text-muted: #6B6B67;       /* meta, sub-titles */
+  --color-text-faint: #77776F;       /* footers: which widget made an object (4.6:1 on white) */
+  --color-text-label: #8A8A85;       /* caps labels, line numbers (on white only, 11 px+) */
+  --color-text-disabled: #A3A39F;    /* disabled only */
 
-  --color-canvas: #FCFCFB;           /* canvas background behind the dots */
-  --color-surface: #FFFFFF;          /* cards, widgets, windows */
-  --color-surface-sunken: #FAFAF8;   /* code fields, table headers, expanded rows */
-  --color-surface-tint: #F3F3F0;     /* agent bubbles, today column, hover rows */
-  --color-surface-tint-2: #F1F1EE;   /* selected crumb, done stage chip */
+  /* ---- Surfaces (palette A) ---- */
+  --color-ground: #F2F4F6;           /* mist: the canvas ground behind the dot grid */
+  --dot-grid: radial-gradient(circle, rgba(20,20,20,0.055) 0.75px, transparent 1px) 0 0 / 20px 20px; /* light, small dots */
+  --color-mist: #F2F4F6;             /* badges, code blocks, chips, notes, hover rows */
+  --color-mist-border: #E1E6EB;      /* hairline around mist surfaces */
+  --color-section: #FFFFFF;          /* sections: opaque white, dashed edge */
+  --color-section-edge: #CFD6DD;     /* the dashed section edge */
+  --color-card: #FFFFFF;             /* objects */
+  --color-card-edge: #D4D4D0;        /* object edge */
+  --color-chrome: #FFFFFF;           /* rails, dock, live line, flyouts, cards over the canvas */
+  --color-border: #DCDCD8;           /* quiet buttons, rails, chips */
+  --color-hairline: #F0F0ED;         /* rows and dividers inside chrome */
+  --color-sunken: #FAFBFC;           /* code fields, footers of chrome */
+  --color-fog: #E9ECEF;              /* an object that isn't read yet: outline only */
+  --note-fold-size: 14px;            /* a note's folded top-right corner: the mark that it is yours */
+  --note-fold-under: #D7DEE5;
 
-  --color-border: #D4D4D0;           /* windows, quiet widgets */
-  --color-border-control: #DCDCD8;   /* buttons, inputs, toolbar groups */
-  --color-border-strong: #141414;    /* nodes and widgets that need attention, focus, selected */
-  --color-divider: #F0F0ED;          /* inside widgets and windows */
-  --color-divider-row: #F3F3F0;      /* between rows */
-  --color-section-border: #BDBDB8;   /* dotted section outline; quiet object border */
-  --color-section-focus: #141414;    /* temporary section in focus (darker, 2px dashes) */
-  --color-diff-add-bg: #F1F1EE;      /* added line; plus a 2px ink bar on the left */
-  --color-diff-del-text: #8A8A85;    /* removed line, struck through */
-  --color-path: #8A8A85;             /* call path between objects */
-  --color-path-edge: rgba(138, 138, 133, 0.55); /* dashed edge to a neighbouring layer */
-
-  /* ---- Map ---- */
-  --map-frame-border: 2px solid #141414;   /* the node you're in */
-  --map-edge-code: #6B6B67;                /* solid, 1.4px, arrow head */
-  --map-edge-tooling: #A3A39F;             /* dashed 4 4 */
-  --map-edge-label: 400 10.5px var(--font-mono); /* on --color-canvas, padding 1px 6px */
-  --map-stub-border: 1.5px dashed #8A8A85; --map-stub-h: 30px;
-  --activity-bar-w: 4px; --activity-bar-max-h: 17px; /* 6 bars, opacity 0.3 + v/14 */
-
-  /* ---- Next layer, not opened yet (hatched stub on the canvas) ---- */
-  --fog: repeating-linear-gradient(135deg, rgba(20, 20, 20, 0.055) 0 1px, transparent 1px 7px);
-  --color-diff-del-bg: #F7F7F5;
-  --color-code-lit: #E6E6E2;         /* lines lit from an Explainer entry */
-  --color-bubble-agent: #F5F5F2;     /* agent chat bubbles; yours are ink */
-  --color-note: #F7F7F5;             /* notes inside flyouts and popovers */
-  --color-skeleton: #F0F0ED;
-  --color-skeleton-shine: #E4E4E0;
-
-  /* ---- Canvas dots ---- */
-  --dot-size: 2px;                   /* radius 1px */
-  --dot-gap: 20px;                   /* grid pitch; everything snaps to it */
-  --dot-color: rgba(20, 20, 20, 0.085);
-  --dot-color-under-drag: rgba(20, 20, 20, 0.6);   /* radius grows to 1.9px */
-
-  /* ---- Severity (signals only: glyphs, chips, single values) ---- */
-  --sev-act: #D23B2C;        --sev-act-text: #A8231A;    --sev-act-bg: #FCEAE8;    /* act now: filled circle */
-  --sev-watch: #C98A00;      --sev-watch-text: #7A5200;  --sev-watch-bg: #FBF1DC;  /* watch: filled square */
-  --sev-you: #2F6BEA;        --sev-you-text: #1F4FBF;    --sev-you-bg: #E8EFFD;    /* needs you: ring */
-  --sev-changed: #8E8E92;    --sev-changed-text: #4A4A47;--sev-changed-bg: #F0F0EE;/* changed: gray ring */
-  --sev-quiet: #DADAD6;      --sev-quiet-text: #5C5C5C;  --sev-quiet-bg: #F3F3F0;  /* quiet: no glyph on cards */
+  /* ---- Signals: the only colour ---- */
+  --sig-red: #D23B2C;                /* failing: a test, a CI job, a crash */
+  --sig-red-tint: #FBEDEB; --sig-red-edge: #F0C9C4; --sig-red-text: #6B3A33; /* the failing bar in a runs object */
+  --sig-amber: #C98A00;              /* watch: flaky, slower, disconnected */
+  --sig-blue: #2F6BEA;               /* needs you: a 2 px ring, never filled, never flashing */
+  --sig-gray: #8A8A85;               /* changed: a 1.5 px ring, never filled */
+  --ring-fail: 0 0 0 2px var(--sig-red);                       /* on a failing object */
+  --ring-ink: 0 0 0 4px #FFFFFF, 0 0 0 6px var(--color-ink);   /* attached to a message, hovered marker, jumped to */
+  --ring-needs: 0 0 0 2px var(--sig-blue);                     /* the dock or a card that needs you */
 
   /* ---- Type ---- */
-  --font-sans: "Inter", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --text-2xs: 10px;   /* mono kind labels (STATUS, TABLE), uppercase, +0.06em */
-  --text-xs: 11px;    /* table headers, provenance in rows */
-  --text-sm: 11.5px;  /* meta, provenance, section labels */
-  --text-12: 12px;
-  --text-md: 12.5px;  /* rows, signal lines, small buttons */
-  --text-13: 13px;    /* body inside cards and windows */
-  --text-base: 13.5px;/* widget titles, field values */
-  --text-14: 14px;    /* breadcrumb, window intro */
-  --text-lg: 15px;    /* node title, window title */
-  --text-xl: 20px;    /* status word (Failing), empty-state title */
-  --text-2xl: 28px;   /* metric value */
-  --text-3xl: 34px;   /* hero metric */
-  --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600;
-  --leading-tight: 1.25; --leading-body: 1.45; --leading-relaxed: 1.5;
-  --tracking-label: 0.06em;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --fs-title: 24px;   --fw-title: 650;   /* landing card */
+  --fs-h: 14px;       --fw-h: 600;       /* flyout and card titles */
+  --fs-body: 13px;                       /* body, rows, messages (14 px in the thread) */
+  --fs-meta: 12px;                       /* meta, sub-titles */
+  --fs-small: 11.5px;                    /* footers, hints */
+  --fs-label: 10.5px; --ls-label: 0.08em; /* caps labels */
+  --fs-code: 11.5px; --lh-code: 18px;    /* code and diffs (12 px / 20 px in a code file) */
+  --fs-badge: 10px;                      /* kind badges: rs, py, CI, DR (mono, 600) */
 
-  /* ---- Spacing (4-based, with 2 and 6 for tight UI) ---- */
-  --space-0: 2px; --space-1: 4px; --space-2: 6px; --space-3: 8px; --space-4: 10px;
-  --space-5: 12px; --space-6: 14px; --space-7: 16px; --space-8: 20px; --space-9: 24px;
-  --space-10: 32px; --space-11: 40px;
-  --gap-canvas-items: 20px;          /* minimum gap between things on a canvas (no overlap) */
+  /* ---- Frame ---- */
+  --header-h: 56px;                  /* breadcrumb, ↰, summary, status pill */
+  --rail-w: 44px; --rail-gap: 12px;  /* left: HERE; right: ASKED, then the active task's widgets */
+  --rail-icon: 34px; --rail-glyph: 16px;
+  --flyout-w: 376px; --flyout-right: 64px; --flyout-top: 20px; /* beside the right rail */
+  --minimap-w: 380px; --minimap-h: 236px;            /* bottom-left, 16 px in */
+  --minimap-w-narrow: 280px; --minimap-h-narrow: 176px; /* under 1360 px wide */
+  --fullmap-inset: 56px;             /* the full map: an inset panel over the dimmed canvas */
+  --dock-w: 620px; --dock-h: 52px; --dock-bottom: 20px; /* + a 40 px chip row when writing */
+  --dock-docked-w: 460px;            /* the thread and dock as one unit beside a peeked card */
+  --live-h: 44px; --live-bottom: 82px;               /* the live line sits on the dock */
+  --card-over-w: 620px;              /* needs you, info cards: in the live line's place */
+  --peek-w: 620px;                   /* a peeked card in the centre */
+  --wing-w: 300px;                   /* wing cards */
+  --landing-w: 560px;                /* the landing card */
+  --grid: 20px;                      /* canvas grid; objects snap to 10 px */
+  --zoom-min: fit; --zoom-max: 1.6;  /* bounded zoom; rendering never changes with zoom */
 
-  /* ---- Sizes ---- */
-  --header-h: 56px;
-  --rail-w: 44px; --rail-inset: 12px; --rail-icon: 34px; --rail-icon-glyph: 16px;
-  --flyout-w: 340px; --flyout-gap: 10px;   /* flyout sits 10px from its rail (left/right: 66px) */
-  --flyout-head-h: 44px;
-  --minimap-w: 300px; --minimap-view-h: 176px; --minimap-inset: 20px;  /* bottom-left, 44px from the edge; fit-to-box zoom */
-  --minimap-pill-h: 22px; --minimap-pill-font: 9.5px;
-  --map-full-left: 356px; --map-full-right: 66px; --map-full-top: 16px; --map-full-bottom: 86px; /* beside the minimap */
-  --node-card-w: 220px; --node-card-h: 96px;   /* status card; pulse grows it downward */
-  --trail-hint-h: 20px;              /* the ⌫ up hint after the depth trail */
-  --issue-tag-h: 22px;               /* issue tag drawn by the asked Issues widget */
-  --popover-w: 292px; --chat-thread-max: 440px;
-  --file-canvas-w: 1120px; --file-card-w: 560px; --code-line-h: 19px;
-  --chat-dock-w: 540px; --chat-dock-h: 50px; --chat-dock-bottom: 20px;
-  --file-w: 210px;
-  --section-radius: 18px; --section-border: 1.5px; --section-focus-border: 2px;
-  --approval-w: 580px; --temp-section-w: 1220px; --handoff-w: 800px;
-  --checkbox: 16px;
-  --control-h-sm: 28px; --control-h: 32px; --control-h-lg: 36px; --input-h: 40px;
-  --row-h-dense: 32px; --row-h: 44px;
-  --glyph: 8px; --glyph-lg: 10px;
+  /* ---- Radii and shadows ---- */
+  --r-section: 18px; --r-card: 10px; --r-chrome: 14px; --r-rail: 12px; --r-btn: 8px; --r-chip: 13px; --r-badge: 5px;
+  --shadow-card: 0 1px 0 rgba(20,20,20,0.04);
+  --shadow-chrome: 0 10px 30px rgba(20,20,20,0.10);
+  --shadow-float: 0 18px 50px rgba(20,20,20,0.14);   /* flyouts, popovers, temporary sections */
+  --dim-defocus: 0.35; --dim-defocus-peek: 0.12; --sat-defocus: 0.2; /* thread open: canvas, minimap, rails */
+  --dim-temp-focus: 0.32;            /* other sections while a temporary section is in focus */
 
-  /* ---- Radii ---- */
-  --radius-tag: 4px; --radius-sm: 6px; --radius-control: 8px; --radius-group: 10px;
-  --radius-card: 12px; --radius-window: 14px; --radius-section: 16px; --radius-pill: 999px;
-
-  /* ---- Borders ---- */
-  --border-card: 1.5px;              /* nodes, widgets */
-  --border-hairline: 1px;            /* windows, controls, dividers */
-  --border-focus: 2px;
-
-  /* ---- Shadows and rings ---- */
-  --shadow-rest: 0 1px 2px rgba(20, 20, 20, 0.05);
-  --shadow-hover: 0 12px 30px rgba(20, 20, 20, 0.12);
-  --shadow-window: 0 18px 50px rgba(20, 20, 20, 0.12), 0 1px 3px rgba(20, 20, 20, 0.05);
-  --shadow-flyout: 0 18px 50px rgba(20, 20, 20, 0.14);
-  --shadow-rail: 0 6px 20px rgba(20, 20, 20, 0.06);
-  --shadow-pill: 0 8px 24px rgba(20, 20, 20, 0.10);
-  --shadow-drag: 0 18px 40px rgba(20, 20, 20, 0.18);
-  --shadow-toast: 0 16px 40px rgba(20, 20, 20, 0.14);
-  --shadow-map-full: 0 24px 64px rgba(20, 20, 20, 0.16), 0 2px 6px rgba(20, 20, 20, 0.06);
-  --ring-focus: 0 0 0 4px rgba(20, 20, 20, 0.08);
-  --ring-new: 0 0 0 6px rgba(20, 20, 20, 0.10);
-  --ring-flash: 0 0 0 5px rgba(20, 20, 20, 0.10);
-
-  /* ---- Opacity ---- */
-  --opacity-behind-focus: 0.14;      /* the layer behind a temporary section (Review, Handoff) */
-  --opacity-behind-map: 0.3;         /* the canvas behind the full map */
-  --opacity-dots-focus: 0.35;        /* the dot field behind any focus */
-  --opacity-under-flyout: 0.28;      /* objects a flyout covers */
-  --opacity-edge: 0.7;               /* a neighbouring layer's stub */
-
-  /* ---- Motion ---- */
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-snap: cubic-bezier(0.3, 1.4, 0.5, 1);
-  --dur-press: 120ms;     /* lift on drag start */
-  --dur-drop: 190ms;      /* snap to the dots on drop */
-  --dur-hover: 200ms;
-  --dur-ui: 240ms;        /* toolbar, chips, dimming */
-  --dur-enter: 420ms;     /* card/window entering */
-  --dur-move: 520ms;      /* cards sliding to new places (sections, resize) */
-  --dur-window: 480ms;    /* window/chat resizing */
-  --dur-flyout: 220ms;    /* flyout slides 8px in from its rail */
-  --dur-focus: 260ms;     /* temporary section in, layer fading out */
-  --dur-map: 240ms;       /* full map opening (fade + 4px rise) */
-  --dur-pulse: 200ms;     /* pulse section appearing on a card */
-  --demo-step: 1500ms;    /* working demo: one phase every 1.5s */
-  --dur-new: 1600ms;      /* "NEW" ring and highlight on things that just arrived */
-  --dur-dots: 280ms;      /* dots fading out or back without a ripple */
-  --dur-flash: 830ms;     /* dots flash on drop (180 full + 650 fade) */
-  --ripple-speed: 0.42;   /* px per ms: the small dot ripple when something new lands (JS) */
-  --ripple-band: 40px;    /* width of the wave front (JS) */
-  --ripple-reach: 360px;
-  --ripple-life: 1300ms;
+  /* ---- Motion (see motion.md). Every duration is multiplied by --slow (1, or 4 in the lab) ---- */
+  --slow: 1;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);      /* arriving */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);           /* leaving */
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);     /* moving or resizing in place */
+  --ease-pop: cubic-bezier(0.3, 1.6, 0.5, 1);      /* one small overshoot: a new rail icon, a ticked step */
+  --dur-cam: 380ms;          /* animated camera moves: jumps, Follow, Start here, footer links */
+  --dur-swap: 300ms;         /* the canvas of another layer arriving */
+  --dur-far: 160ms;          /* far-zoom simplification (minimap and full map only) */
+  --dur-chrome: 180ms;       /* chrome fading out under the full map */
+  --dur-map-open: 260ms; --dur-map-close: 180ms;   /* the full map */
+  --dur-edge: 160ms;         /* map connections inking on hover */
+  --dur-hover: 120ms;
+  --dur-defocus: 320ms;      /* thread opening: the canvas, minimap and rails dim */
+  --dur-fly: 420ms;          /* wing cards flying out from their objects (460 ms for the second wing) */
+  --dur-peek: 380ms;         /* a card into the centre */
+  --dur-dock: 380ms;         /* the thread + dock sliding to the side as one unit */
+  --dur-rel: 360ms;          /* related cards settling at half opacity */
+  --dur-rise: 240ms;         /* live line, needs-you card, info cards, toasts (8 px rise) */
+  --dur-flyout: 200ms;       /* a widget flyout */
+  --dur-popover: 160ms;      /* @ list, menus */
+  --dur-pop: 760ms;          /* a new rail icon */
+  --dur-grow: 420ms;         /* a section growing, the sections below moving down */
+  --dur-arrive: 420ms;       /* an object the agent adds */
+  --dur-ring: 1800ms;        /* the ink ring after a jump, then it fades */
+  --dur-pulse: 1600ms;       /* the agent's dot and the running step (loops) */
+  --dur-blip: 1200ms;        /* the minimap blip where the agent acts (loops) */
+  --dur-countdown: 3000ms;   /* "Following to …" */
+  --dur-toast: 2400ms;       /* how long a toast stays */
 
   /* ---- Layers ---- */
-  --z-canvas: 0; --z-items: 2; --z-focus-section: 4; --z-popover: 6; --z-minimap: 21;
-  --z-flyout: 13; --z-rail: 14; --z-chat: 15; --z-approval: 17; --z-map-full: 20; --z-header: 30;
+  --z-world: 1; --z-live: 16; --z-cards-over: 18; --z-minimap: 21; --z-dock: 22; --z-wings: 23;
+  --z-flyout: 24; --z-popover: 26; --z-map: 30; --z-toast: 40;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root {
-    --dur-enter: 0ms; --dur-move: 0ms; --dur-flyout: 0ms; --dur-focus: 120ms;
-    --dur-map: 0ms; --dur-pulse: 0ms; --dur-new: 0ms; --ripple-life: 0ms;
-  }
+  /* Movement becomes a 1 ms change; loops stop; the camera jumps. See motion.md §9. */
+  * { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }

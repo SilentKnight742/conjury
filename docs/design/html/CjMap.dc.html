@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Conjury: map, canvas, rails</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}@keyframes mPulse{0%,100%{opacity:1}50%{opacity:.25}}@keyframes mIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@keyframes mFly{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
+.m-ic:hover{background:#F1F1EE}.m-lens:hover{background:#F3F3F0}</style>
+</helmet>
+<div style="height: 900px; display: flex; flex-direction: column; position: relative; overflow: hidden; font-family: Inter, system-ui, sans-serif; color: #141414; background: #FCFCFB; {{rootW}}">
+
+  <!-- top bar -->
+  <header style="height: 56px; flex: none; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 14px; background: #FFFFFF; border-bottom: 1px solid #E6E6E3; position: relative; z-index: 30">
+    <span style="width: 20px; height: 20px; border-radius: 6px; background: #141414; flex: none"></span>
+    <nav aria-label="Layers" style="flex: none; display: flex; align-items: center; gap: 6px; font-size: 13px">
+      <sc-for list="{{crumbs}}" as="c" hint-placeholder-count="2"><sc-if value="{{c.sep}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="color: #B5B5B0">›</span></sc-if><span style="{{c.s}}">{{c.t}}</span></sc-for>
+    </nav>
+    <span aria-hidden="true" style="width: 1px; height: 22px; background: #E6E6E3"></span>
+    <span style="flex: 1; min-width: 0; font-size: 13px; color: #5C5C5C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{summary}}</span>
+    <sc-if value="{{hasTask}}" hint-placeholder-val="{{false}}"><span style="flex: none; height: 26px; padding: 0 9px; border-radius: 6px; background: #141414; color: #FFFFFF; font: 500 12px Inter, sans-serif; display: flex; align-items: center; gap: 6px"><span style="display: inline-block; flex: none; width: 5px; height: 5px; transform: rotate(45deg); background: currentColor;"></span><span style="font-family: 'JetBrains Mono', monospace">#431</span>taken by you</span></sc-if>
+    <span role="status" style="flex: none; height: 32px; padding: 0 12px; border-radius: 16px; display: flex; align-items: center; gap: 8px; font-size: 13px; {{agentS}}"><span style="{{agentG}}"></span>{{agentT}}</span>
+  </header>
+
+  <main aria-label="Canvas" style="position: relative; flex: 1; min-height: 0; overflow: hidden">
+    <div aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(circle, rgba(20,20,20,0.085) 1px, transparent 1.3px); background-size: 20px 20px; transition: opacity 260ms ease; {{dotsS}}"></div>
+
+    <!-- layer content (fades when a temporary section is in focus) -->
+    <div style="position: absolute; inset: 0; transition: opacity 260ms ease; {{layerS}}">
+      <sc-for list="{{sections}}" as="s" hint-placeholder-count="3">
+        <div style="position: absolute; box-sizing: border-box; border: 1.5px dashed #BDBDB8; border-radius: 18px; {{s.s}}">
+          <span style="position: absolute; left: 14px; top: -11px; padding: 0 8px; background: #FCFCFB; font-size: 12px; font-weight: 600; white-space: nowrap">{{s.t}}<span style="font-weight: 400; color: #77776F; margin-left: 6px">{{s.sub}}</span></span>
+        </div>
+      </sc-for>
+
+      <svg aria-hidden="true" width="1440" height="844" style="position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; transition: opacity 260ms ease; {{flowS}}">
+        <defs><marker id="mArr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8L7 4L0 7.2" fill="none" stroke="#8A8A85" stroke-width="1.3"/></marker></defs>
+        <sc-for list="{{flows}}" as="f" hint-placeholder-count="3"><path d="{{f.d}}" fill="none" stroke="{{f.c}}" stroke-width="1.3" stroke-dasharray="{{f.dash}}" marker-end="url(#mArr)"></path></sc-for>
+      </svg>
+      <sc-for list="{{flowLabels}}" as="l" hint-placeholder-count="2"><span style="position: absolute; padding: 1px 6px; border-radius: 4px; background: #FCFCFB; font: 400 11px 'JetBrains Mono', monospace; color: #6B6B67; white-space: nowrap; {{l.s}}">{{l.t}}</span></sc-for>
+
+      <sc-for list="{{objs}}" as="o" hint-placeholder-count="7">
+        <div role="button" tabindex="0" aria-label="{{o.aria}}" onClick="{{o.go}}" style="position: absolute; box-sizing: border-box; background: #FFFFFF; border-radius: 12px; cursor: pointer; transition: opacity 260ms ease, box-shadow 200ms ease; {{o.s}}">
+          <sc-if value="{{o.fog}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="position: absolute; inset: 0; border-radius: 11px; background-image: repeating-linear-gradient(135deg, rgba(20,20,20,0.055) 0 1px, transparent 1px 7px); pointer-events: none"></span></sc-if>
+          <!-- area -->
+          <sc-if value="{{o.isArea}}" hint-placeholder-val="{{true}}">
+            <span style="position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px">
+              <span style="display: flex; align-items: center; gap: 8px"><span style="font-size: 14.5px; font-weight: 600">{{o.t}}</span><sc-if value="{{o.hasG}}" hint-placeholder-val="{{false}}"><span style="{{o.g}}"></span></sc-if></span>
+              <span style="font-size: 12px; color: #5C5C5C">{{o.role}}</span>
+              <span style="font: 400 11px 'JetBrains Mono', monospace; color: #8A8A85">{{o.meta}}</span>
+              <sc-if value="{{o.hasChip}}" hint-placeholder-val="{{false}}"><span style="align-self: flex-start; margin-top: 4px; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11.5px; font-weight: 500; display: flex; align-items: center; gap: 6px; {{o.chipS}}"><sc-if value="{{o.chipG}}" hint-placeholder-val="{{false}}"><span style="{{o.chipGS}}"></span></sc-if>{{o.chip}}</span></sc-if>
+              <sc-if value="{{o.hasHeat}}" hint-placeholder-val="{{false}}"><span style="margin-top: 4px; display: flex; align-items: center; gap: 8px"><span style="width: 90px; height: 5px; border-radius: 3px; background: #EFEFEC; overflow: hidden"><span style="display: block; height: 100%; background: #141414; {{o.heatW}}"></span></span><span style="font-size: 11.5px; color: #3D3D3A">{{o.heatT}}</span></span></sc-if>
+            </span>
+          </sc-if>
+          <!-- a program using lumen -->
+          <sc-if value="{{o.isProg}}" hint-placeholder-val="{{false}}">
+            <span style="display: flex; flex-direction: column; gap: 3px; padding: 10px 12px"><span style="font-size: 12.5px; font-weight: 600; line-height: 1.3">a program using lumen</span><span style="font: 400 11px 'JetBrains Mono', monospace; color: #6B6B67">import lumen</span></span>
+          </sc-if>
+          <!-- file -->
+          <sc-if value="{{o.isFile}}" hint-placeholder-val="{{false}}">
+            <span style="position: relative; display: flex; gap: 10px; padding: 12px 12px; align-items: flex-start">
+              <span style="flex: none; width: 26px; height: 20px; border-radius: 4px; background: #F1F1EE; font: 600 9.5px 'JetBrains Mono', monospace; display: flex; align-items: center; justify-content: center">{{o.ext}}</span>
+              <span style="min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font: 500 13px 'JetBrains Mono', monospace; white-space: nowrap">{{o.t}}</span><span style="font-size: 11.5px; color: #6B6B67; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{o.role}}</span></span>
+            </span>
+            <sc-if value="{{o.hasTest}}" hint-placeholder-val="{{false}}">
+              <span style="position: relative; display: flex; flex-direction: column; gap: 4px; margin: 0 12px 10px; padding: 8px 10px; border-radius: 8px; background: #F5F5F2">
+                <span style="font: 500 11.5px 'JetBrains Mono', monospace">test_fetchmany_respects_size</span>
+                <span style="display: flex; align-items: center; gap: 6px; font-size: 12px"><span style="{{o.testG}}"></span>{{o.testT}}</span>
+              </span>
+            </sc-if>
+          </sc-if>
+          <!-- expanded file with live diff -->
+          <sc-if value="{{o.isDiff}}" hint-placeholder-val="{{false}}">
+            <span style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #F0F0ED">
+              <span style="flex: none; width: 26px; height: 20px; border-radius: 4px; background: #F1F1EE; font: 600 9.5px 'JetBrains Mono', monospace; display: flex; align-items: center; justify-content: center">rs</span>
+              <span style="font: 500 13px 'JetBrains Mono', monospace">cursor.rs</span>
+              <span style="height: 20px; padding: 0 7px; border-radius: 10px; background: #141414; color: #FFFFFF; font: 500 11px 'JetBrains Mono', monospace; display: flex; align-items: center">#431</span>
+              <span style="margin-left: auto; height: 22px; padding: 0 8px; border-radius: 11px; background: #141414; color: #FFFFFF; font-size: 11px; font-weight: 500; display: flex; align-items: center; gap: 6px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #FFFFFF; animation: mPulse 1s ease-in-out infinite"></span>Claude Code editing</span>
+            </span>
+            <span style="display: block; padding: 6px 12px 0; font-size: 11px; color: #77776F">Live diff · read-only · your fork, fix-fetchmany-size</span>
+            <span style="display: block; margin: 6px 0 0; padding: 6px 0; font: 400 11.5px/1.65 'JetBrains Mono', monospace; font-variant-ligatures: none">
+              <sc-for list="{{diff}}" as="d" hint-placeholder-count="9"><span style="display: flex; align-items: center; transition: background-color 200ms ease; {{d.bg}}"><span style="flex: none; width: 34px; padding-right: 6px; text-align: right; color: #A3A39F">{{d.n}}</span><span style="flex: none; width: 14px; color: #6B6B67">{{d.m}}</span><span style="flex: 1; white-space: pre; overflow: hidden; {{d.cs}}">{{d.t}}</span><sc-if value="{{d.hasX}}" hint-placeholder-val="{{false}}"><span style="flex: none; margin-right: 8px; width: 16px; height: 16px; border-radius: 50%; background: #141414; color: #FFFFFF; font: 600 9.5px Inter, sans-serif; display: flex; align-items: center; justify-content: center">{{d.x}}</span></sc-if></span></sc-for>
+            </span>
+          </sc-if>
+          <sc-for list="{{o.pins}}" as="p" hint-placeholder-count="0"><span onClick="{{p.go}}" style="cursor: pointer; position: absolute; right: 12px; top: -11px; height: 20px; padding: 0 7px; border-radius: 10px; box-shadow: 0 2px 6px rgba(20,20,20,0.10); font: 500 11px 'JetBrains Mono', monospace; display: flex; align-items: center; gap: 5px; {{p.s}}"><span title="Contribute pack" style="display: inline-block; flex: none; width: 5px; height: 5px; transform: rotate(45deg); background: currentColor;"></span>{{p.t}}</span></sc-for>
+        </div>
+      </sc-for>
+    </div>
+
+    <!-- temporary gathered section, in focus -->
+    <sc-if value="{{showGather}}" hint-placeholder-val="{{false}}">
+      <section aria-label="Gathered for #431" style="position: absolute; z-index: 8; left: 84px; top: 76px; width: 948px; height: 556px; box-sizing: border-box; border: 2px dashed #141414; border-radius: 20px; background: rgba(252,252,251,0.82); animation: mIn 280ms ease both">
+        <div style="position: absolute; left: 16px; top: -14px; padding: 0 8px; background: #FCFCFB; display: flex; align-items: center; gap: 8px; font-size: 13px"><span style="font-family: 'JetBrains Mono', monospace; font-weight: 600">#431</span><span style="font-weight: 600">Everything responsible for fetchmany(size)</span></div>
+        <div style="position: absolute; right: 12px; top: 10px; display: flex; align-items: center; gap: 8px"><span style="font-size: 12px; color: #6B6B67">Gathered by Claude Code · 4 pieces from 3 layers · in call order</span><button type="button" onClick="{{closeGather}}" style="height: 28px; padding: 0 10px; border: 1px solid #DCDCD8; border-radius: 7px; background: #FFFFFF; font: 500 12px Inter, sans-serif; cursor: pointer">Close · restore canvas</button></div>
+        <svg aria-hidden="true" width="948" height="556" style="position: absolute; left: 0; top: 0; pointer-events: none">
+          <defs><marker id="gArr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0.8L7 4L0 7.2" fill="none" stroke="#141414" stroke-width="1.4"/></marker></defs>
+          <path d="M276 160 L340 160" stroke="#141414" stroke-width="1.5" fill="none" marker-end="url(#gArr)"/>
+          <path d="M596 160 L660 160" stroke="#141414" stroke-width="1.5" fill="none" marker-end="url(#gArr)"/>
+          <path d="M469 284 L469 324" stroke="#141414" stroke-width="1.5" stroke-dasharray="4 4" fill="none" marker-end="url(#gArr)"/>
+        </svg>
+        <span style="position: absolute; left: 290px; top: 138px; font: 400 10.5px 'JetBrains Mono', monospace; color: #5C5C5C">PyO3</span>
+        <span style="position: absolute; left: 600px; top: 138px; font: 400 10.5px 'JetBrains Mono', monospace; color: #5C5C5C">next_row</span>
+        <span style="position: absolute; left: 478px; top: 296px; font-size: 11px; color: #5C5C5C">checked by</span>
+        <sc-for list="{{gathered}}" as="g" hint-placeholder-count="4">
+          <div style="position: absolute; box-sizing: border-box; background: #FFFFFF; border: 1.5px solid #141414; border-radius: 12px; overflow: hidden; {{g.s}}">
+            <sc-if value="{{g.fog}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; height: 30px; background-image: repeating-linear-gradient(135deg, rgba(20,20,20,0.07) 0 1px, transparent 1px 7px)"></span></sc-if>
+            <span style="position: relative; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid #F0F0ED; font-size: 11px; color: #6B6B67"><span style="width: 16px; height: 16px; border-radius: 50%; background: #141414; color: #FFFFFF; font: 600 9.5px Inter, sans-serif; display: flex; align-items: center; justify-content: center">{{g.n}}</span>{{g.layer}}</span>
+            <span style="display: flex; align-items: center; gap: 8px; padding: 9px 12px 4px"><span style="font: 600 13px 'JetBrains Mono', monospace">{{g.f}}</span><span style="font-size: 11.5px; color: #6B6B67">{{g.where}}</span></span>
+            <span style="display: block; margin: 4px 12px 0; padding: 6px 8px; border-radius: 7px; background: #FAFAF8; border: 1px solid #F0F0ED; font: 400 11px/1.6 'JetBrains Mono', monospace; white-space: pre; overflow: hidden; font-variant-ligatures: none">{{g.code}}</span>
+            <span style="display: block; padding: 8px 12px; font-size: 12px; line-height: 1.4; color: #3D3D3A">{{g.why}}</span>
+          </div>
+        </sc-for>
+      </section>
+    </sc-if>
+
+    <!-- lens bar -->
+    <div role="radiogroup" aria-label="Lens" style="position: absolute; z-index: 12; left: 50%; top: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; background: #FFFFFF; border: 1px solid #DCDCD8; border-radius: 12px; box-shadow: 0 6px 20px rgba(20,20,20,0.06); {{lensBarS}}">
+      <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8A8A85; padding: 0 8px 0 6px">Lens</span>
+      <sc-for list="{{lenses}}" as="l" hint-placeholder-count="4"><sc-if value="{{l.sep}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="width: 1px; height: 22px; margin: 0 6px; background: #E2E2DE"></span><span style="display: flex; align-items: center; gap: 5px; padding: 0 6px 0 2px; font: 600 9px 'JetBrains Mono', monospace; letter-spacing: 0.04em; color: #6B6B67"><span style="display: inline-block; flex: none; width: 5px; height: 5px; transform: rotate(45deg); background: currentColor;"></span>CONTRIBUTE</span></sc-if><button type="button" role="radio" aria-checked="{{l.on}}" title="{{l.title}}" onClick="{{l.go}}" class="m-lens" style="height: 30px; padding: 0 11px; border: none; border-radius: 8px; font: 500 12.5px Inter, sans-serif; cursor: pointer; {{l.s}}">{{l.t}}</button></sc-for>
+    </div>
+
+    <!-- left rail: universal -->
+    <nav aria-label="Universal tools" style="position: absolute; z-index: 14; left: 12px; top: 84px; width: 44px; box-sizing: border-box; padding: 4px; display: flex; flex-direction: column; gap: 2px; background: #FFFFFF; border: 1px solid #DCDCD8; border-radius: 12px; box-shadow: 0 6px 20px rgba(20,20,20,0.06)">
+      <sc-for list="{{leftRail}}" as="r" hint-placeholder-count="3">
+        <button type="button" aria-label="{{r.l}}" aria-expanded="{{r.on}}" title="{{r.l}}" onClick="{{r.go}}" class="m-ic" style="position: relative; width: 34px; height: 34px; border: none; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; {{r.s}}">
+          <sc-if value="{{r.nav}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.3" stroke="currentColor" stroke-width="1.4"/><path d="M10.6 5.4L9 9 5.4 10.6 7 7z" fill="currentColor"/></svg></sc-if>
+          <sc-if value="{{r.act}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 8h2.5l1.8-4.5 3.4 9 1.8-4.5H14" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg></sc-if>
+          <sc-if value="{{r.docs}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.5 3.2c2-.7 3.8-.5 5.5.8 1.7-1.3 3.5-1.5 5.5-.8v9.3c-2-.6-3.8-.4-5.5.8-1.7-1.2-3.5-1.4-5.5-.8z" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.2 1.6" stroke-linejoin="round"/><path d="M8 4v9.3" stroke="currentColor" stroke-width="1.3"/></svg></sc-if>
+        </button>
+      </sc-for>
+    </nav>
+
+    <!-- right rail: scoped tools -->
+    <sc-if value="{{showRight}}" hint-placeholder-val="{{false}}">
+      <nav aria-label="Tools and packs" style="position: absolute; z-index: 14; right: 12px; top: 84px; width: 44px; box-sizing: border-box; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; background: #FFFFFF; border: 1px solid #DCDCD8; border-radius: 12px; box-shadow: 0 6px 20px rgba(20,20,20,0.06); animation: mFly 260ms ease both">
+        <sc-for list="{{rightRail}}" as="r" hint-placeholder-count="4">
+          <sc-if value="{{r.isHead}}" hint-placeholder-val="{{false}}"><span style="width: 100%; padding: 6px 0 3px; display: flex; align-items: center; justify-content: center; gap: 3px; text-align: center; font: 600 8.5px 'JetBrains Mono', monospace; color: #8A8A85; border-top: {{r.bt}}"><sc-if value="{{r.mk}}" hint-placeholder-val="{{false}}"><span style="display: inline-block; flex: none; width: 4px; height: 4px; transform: rotate(45deg); background: currentColor;"></span></sc-if>{{r.l}}</span></sc-if>
+          <sc-if value="{{r.isBtn}}" hint-placeholder-val="{{true}}">
+            <button type="button" aria-label="{{r.l}}" aria-expanded="{{r.on}}" title="{{r.l}}" onClick="{{r.go}}" class="m-ic" style="position: relative; width: 34px; height: 34px; border: none; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; {{r.s}}">
+              <sc-if value="{{r.plan}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2" y="2.5" width="4" height="4" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="2" y="9.5" width="4" height="4" rx="1" stroke="currentColor" stroke-width="1.3"/><path d="M8.5 4.5H14M8.5 11.5H14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></sc-if>
+              <sc-if value="{{r.gather}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="4" height="4" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="10.5" y="1.5" width="4" height="4" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="1.5" y="10.5" width="4" height="4" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.2" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.4"/></svg></sc-if>
+              <sc-if value="{{r.expl}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.5 3h11v7.5H8l-3 2.5v-2.5H2.5z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5 6h6M5 8h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></sc-if>
+              <sc-if value="{{r.tests}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M6 2h4M6.5 2v4.2L3 13a1 1 0 00.9 1.5h8.2A1 1 0 0013 13L9.5 6.2V2" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M4.6 10h6.8" stroke="currentColor" stroke-width="1.3"/></svg></sc-if>
+              <sc-if value="{{r.file}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M8 2.5v11" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 6h2.5M3.5 8.5h2.5M10 6h2.5M10 8.5h2.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></sc-if>
+              <sc-if value="{{r.pack}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1.8L14.2 8 8 14.2 1.8 8z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 5.6L10.4 8 8 10.4 5.6 8z" fill="currentColor"/></svg></sc-if>
+              <sc-if value="{{r.pins}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.8" y="4.5" width="12.4" height="7" rx="3.5" stroke="currentColor" stroke-width="1.3"/><path d="M5 8h1.2M7.4 6.6v2.8M9 6.6v2.8M6.6 7.3h3.2M6.6 8.7h3.2" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg></sc-if>
+              <sc-if value="{{r.review}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.5 4h4.5M2.5 8h4.5M2.5 12h4.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M11.5 2.5v4M9.5 4.5h4M9.5 11.5h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></sc-if>
+              <sc-if value="{{r.handoff}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M7 3H3v10h10V9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></sc-if>
+              <sc-if value="{{r.add}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="3" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.4 1.8"/><path d="M8 5v6M5 8h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></sc-if>
+              <sc-if value="{{r.hasBadge}}" hint-placeholder-val="{{false}}"><span style="position: absolute; right: -6px; top: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; font: 600 9.5px Inter, sans-serif; display: flex; align-items: center; justify-content: center; {{r.bs}}">{{r.b}}</span></sc-if>
+              <sc-if value="{{r.busy}}" hint-placeholder-val="{{false}}"><span style="position: absolute; left: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: #141414; animation: mPulse 1s ease-in-out infinite"></span></sc-if>
+            </button>
+          </sc-if>
+        </sc-for>
+      </nav>
+    </sc-if>
+
+    <!-- flyout: plan -->
+    <sc-if value="{{flyPlan}}" hint-placeholder-val="{{false}}">
+      <section aria-label="Plan" style="position: absolute; z-index: 13; right: 66px; top: 84px; width: 340px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #D4D4D0; border-radius: 14px; box-shadow: 0 18px 50px rgba(20,20,20,0.14); overflow: hidden; animation: mFly 220ms ease both">
+        <div style="height: 44px; padding: 0 8px 0 14px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #F0F0ED"><span style="font-size: 14px; font-weight: 600">Plan</span><span style="font-size: 12px; color: #6B6B67">#431 · proposed by Claude Code</span><button type="button" aria-label="Close plan" onClick="{{closeFly}}" class="m-ic" style="margin-left: auto; width: 28px; height: 28px; border: none; border-radius: 7px; background: transparent; cursor: pointer">✕</button></div>
+        <ol style="margin: 0; padding: 4px 0; list-style: none">
+          <sc-for list="{{plan}}" as="p" hint-placeholder-count="7">
+            <li style="padding: 8px 14px; display: flex; gap: 10px; border-bottom: 1px solid #F5F5F2">
+              <span style="flex: none; margin-top: 1px; width: 16px; height: 16px; border-radius: 4px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; {{p.box}}"><sc-if value="{{p.done}}" hint-placeholder-val="{{false}}"><svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2 6.5l2.5 2.5L10 3" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></sc-if><sc-if value="{{p.run}}" hint-placeholder-val="{{false}}"><span style="width: 6px; height: 6px; border-radius: 50%; background: #141414; animation: mPulse .9s ease-in-out infinite"></span></sc-if></span>
+              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 13px; line-height: 1.35; {{p.ts}}">{{p.t}}</span><span style="font-size: 11.5px; color: #77776F">{{p.sub}}</span></span>
+              <span style="flex: none; height: 20px; padding: 0 6px; border-radius: 5px; font-size: 10.5px; font-weight: 600; display: flex; align-items: center; {{p.whoS}}">{{p.who}}</span>
+            </li>
+          </sc-for>
+        </ol>
+        <sc-if value="{{planAsk}}" hint-placeholder-val="{{true}}">
+          <div style="padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 8px; background: #FAFAF8; border-top: 1px solid #F0F0ED">
+            <span style="font-size: 12px; color: #3D3D3A; line-height: 1.45">Claude Code works in your fork. Conjury only shows its work. Nothing starts until you approve.</span>
+            <span style="display: flex; gap: 8px"><button type="button" onClick="{{approvePlan}}" style="height: 34px; padding: 0 14px; border: none; border-radius: 8px; background: #141414; color: #FFFFFF; font: 600 12.5px Inter, sans-serif; cursor: pointer">Approve plan</button><button type="button" style="height: 34px; padding: 0 12px; border: 1px solid #DCDCD8; border-radius: 8px; background: #FFFFFF; font: 500 12.5px Inter, sans-serif; cursor: pointer">Ask for changes</button></span>
+          </div>
+        </sc-if>
+        <sc-if value="{{planOk}}" hint-placeholder-val="{{false}}"><div role="status" style="padding: 10px 14px; background: #141414; color: #FFFFFF; font-size: 12.5px">✓ Approved. Claude Code may follow these 7 steps, in your fork only.</div></sc-if>
+      </section>
+    </sc-if>
+
+    <!-- flyout: explainer -->
+    <sc-if value="{{flyExpl}}" hint-placeholder-val="{{false}}">
+      <section aria-label="Explainer" style="position: absolute; z-index: 13; right: 66px; top: 84px; width: 340px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #D4D4D0; border-radius: 14px; box-shadow: 0 18px 50px rgba(20,20,20,0.14); overflow: hidden; animation: mFly 220ms ease both">
+        <div style="height: 44px; padding: 0 8px 0 14px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #F0F0ED"><span style="font-size: 14px; font-weight: 600">Explainer</span><span style="font-size: 12px; color: #6B6B67">each change, linked to its lines</span><button type="button" aria-label="Close explainer" onClick="{{closeFly}}" class="m-ic" style="margin-left: auto; width: 28px; height: 28px; border: none; border-radius: 7px; background: transparent; cursor: pointer">✕</button></div>
+        <sc-for list="{{expl}}" as="x" hint-placeholder-count="3">
+          <div role="button" tabindex="0" onMouseEnter="{{x.enter}}" onMouseLeave="{{x.leave}}" style="padding: 10px 14px; display: flex; gap: 10px; border-bottom: 1px solid #F5F5F2; cursor: default; animation: mIn 260ms ease both; {{x.bg}}">
+            <span style="flex: none; width: 18px; height: 18px; border-radius: 50%; background: #141414; color: #FFFFFF; font: 600 10px Inter, sans-serif; display: flex; align-items: center; justify-content: center">{{x.n}}</span>
+            <span style="display: flex; flex-direction: column; gap: 3px"><span style="font-size: 13px; line-height: 1.4">{{x.t}}</span><span style="font: 400 11px 'JetBrains Mono', monospace; color: #6B6B67">{{x.where}}</span></span>
+          </div>
+        </sc-for>
+        <sc-if value="{{explWait}}" hint-placeholder-val="{{false}}"><div style="padding: 10px 14px; font-size: 12px; color: #77776F; display: flex; align-items: center; gap: 8px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #141414; animation: mPulse 1s ease-in-out infinite"></span>Explaining as the agent edits…</div></sc-if>
+        <div style="padding: 8px 14px; font-size: 11.5px; color: #77776F">Hover an entry to light up its lines.</div>
+      </section>
+    </sc-if>
+
+
+    <!-- generic flyout (navigator, activity, packages and docs, gather, tests, file view) -->
+    <sc-if value="{{gfOn}}" hint-placeholder-val="{{false}}">
+      <section aria-label="{{gf.title}}" style="position: absolute; z-index: 13; top: 84px; width: 340px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #D4D4D0; border-radius: 14px; box-shadow: 0 18px 50px rgba(20,20,20,0.14); overflow: hidden; animation: mFly 220ms ease both; {{gf.side}}">
+        <div style="height: 44px; padding: 0 8px 0 14px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #F0F0ED"><span style="font-size: 14px; font-weight: 600">{{gf.title}}</span><span style="font-size: 12px; color: #6B6B67; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{gf.sub}}</span><button type="button" aria-label="Close" onClick="{{closeFly}}" class="m-ic" style="margin-left: auto; flex: none; width: 28px; height: 28px; border: none; border-radius: 7px; background: transparent; cursor: pointer">✕</button></div>
+        <sc-if value="{{gf.concept}}" hint-placeholder-val="{{false}}"><div style="margin: 10px 14px 0; padding: 8px 10px; border: 1.5px dashed #8A8A85; border-radius: 8px; font-size: 12px; color: #3D3D3A; line-height: 1.45"><b style="font-weight: 600">Concept only.</b> Web-connected: finds the docs and package pages for what you have selected. Not built yet.</div></sc-if>
+        <sc-if value="{{gf.hasInput}}" hint-placeholder-val="{{false}}"><div style="padding: 10px 14px 4px"><span style="display: flex; align-items: center; gap: 8px; height: 38px; box-sizing: border-box; padding: 0 10px; border: 1.5px solid #141414; border-radius: 9px; font-size: 13px; {{gf.inS}}">{{gf.input}}</span></div></sc-if>
+        <sc-for list="{{gf.groups}}" as="g" hint-placeholder-count="2">
+          <div style="padding: 10px 14px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #8A8A85">{{g.t}}</div>
+          <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
+            <div style="padding: 8px 14px; display: flex; align-items: center; gap: 10px; {{r.bg}}">
+              <sc-if value="{{r.hasIc}}" hint-placeholder-val="{{false}}"><span style="flex: none; min-width: 24px; height: 20px; padding: 0 4px; box-sizing: border-box; border-radius: 4px; font: 600 9.5px 'JetBrains Mono', monospace; display: flex; align-items: center; justify-content: center; {{r.icS}}">{{r.ic}}</span></sc-if>
+              <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{r.ts}}">{{r.t}}</span><span style="font-size: 11.5px; color: #77776F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.m}}</span></span>
+              <sc-if value="{{r.hasR}}" hint-placeholder-val="{{false}}"><span style="flex: none; font-size: 11.5px; {{r.rs}}">{{r.r}}</span></sc-if>
+            </div>
+          </sc-for>
+        </sc-for>
+        <sc-if value="{{gf.hasAction}}" hint-placeholder-val="{{false}}"><div style="padding: 10px 14px 2px; display: flex; gap: 8px"><button type="button" onClick="{{gfAct}}" style="height: 32px; padding: 0 14px; border: none; border-radius: 8px; font: 600 12.5px Inter, sans-serif; cursor: pointer; {{gf.actS}}">{{gf.action}}</button></div></sc-if>
+        <sc-if value="{{gf.hasFoot}}" hint-placeholder-val="{{false}}"><div style="margin-top: 6px; padding: 10px 14px; border-top: 1px solid #F0F0ED; font-size: 11.5px; color: #6B6B67; line-height: 1.45">{{gf.foot}}</div></sc-if>
+      </section>
+    </sc-if>
+
+    <!-- issue pin popover -->
+    <sc-if value="{{showPin}}" hint-placeholder-val="{{false}}">
+      <section aria-label="Issue 431" style="position: absolute; z-index: 11; left: 560px; top: 226px; width: 320px; box-sizing: border-box; background: #FFFFFF; border: 1.5px solid #141414; border-radius: 12px; box-shadow: 0 18px 44px rgba(20,20,20,0.14); overflow: hidden; animation: mIn 200ms ease both">
+        <div style="padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 6px">
+          <span style="display: flex; align-items: center; gap: 6px; font: 600 9.5px 'JetBrains Mono', monospace; letter-spacing: 0.04em; color: #6B6B67"><span style="display: inline-block; flex: none; width: 5px; height: 5px; transform: rotate(45deg); background: currentColor;"></span>CONTRIBUTE PACK · ISSUE PIN</span>
+          <span style="font: 500 11.5px 'JetBrains Mono', monospace; color: #5C5C5C">#431 · open · good first issue · on cursor.rs</span>
+          <span style="font-size: 14px; font-weight: 600; line-height: 1.35">Python: Cursor.fetchmany() ignores the size argument</span>
+          <span style="display: flex; gap: 8px; padding: 7px 9px; border-radius: 8px; background: #E8EFFD; font-size: 12px"><span style="flex: none; margin-top: 3px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid #2F6BEA; box-sizing: border-box"></span>@tkade replied 2 h ago: “a test in test_cursor.py would be great.”</span>
+          <span style="font-size: 12px; color: #5C5C5C">Why it fits you: Python, one Rust file, about a weekend.</span>
+        </div>
+        <div style="padding: 10px 14px; display: flex; gap: 8px; background: #FAFAF8; border-top: 1px solid #F0F0ED"><button type="button" onClick="{{takeIssue}}" style="height: 32px; padding: 0 14px; border: none; border-radius: 8px; background: #141414; color: #FFFFFF; font: 600 12.5px Inter, sans-serif; cursor: pointer">Take #431</button><button type="button" style="height: 32px; padding: 0 12px; border: 1px solid #DCDCD8; border-radius: 8px; background: #FFFFFF; font: 500 12.5px Inter, sans-serif; cursor: pointer">Open on GitHub ↗</button></div>
+      </section>
+    </sc-if>
+
+    <!-- review before commit -->
+    <sc-if value="{{showReview}}" hint-placeholder-val="{{false}}">
+      <section aria-label="Review #431 before you commit" style="position: absolute; z-index: 8; left: 84px; top: 76px; width: 948px; height: 560px; box-sizing: border-box; border: 2px dashed #141414; border-radius: 20px; background: rgba(252,252,251,0.86); animation: mIn 280ms ease both">
+        <div style="position: absolute; left: 16px; top: -14px; padding: 0 8px; background: #FCFCFB; display: flex; align-items: center; gap: 8px; font-size: 13px"><span style="font-family: 'JetBrains Mono', monospace; font-weight: 600">#431</span><span style="font-weight: 600">Review before you commit</span></div>
+        <div style="position: absolute; right: 14px; top: 12px; font-size: 12px; color: #6B6B67">2 files changed · +19 −1 · cursor.pyi unchanged (its signature was already right)</div>
+        <sc-for list="{{reviewFiles}}" as="f" hint-placeholder-count="2">
+          <div style="position: absolute; top: 46px; width: 440px; box-sizing: border-box; background: #FFFFFF; border: 1.5px solid #141414; border-radius: 12px; overflow: hidden; {{f.s}}">
+            <div style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid #F0F0ED"><span style="font: 600 9.5px 'JetBrains Mono', monospace; width: 26px; height: 20px; border-radius: 4px; background: #F1F1EE; display: flex; align-items: center; justify-content: center">{{f.ext}}</span><span style="font: 500 13px 'JetBrains Mono', monospace">{{f.f}}</span><span style="font-size: 11.5px; color: #6B6B67">{{f.layer}}</span><span style="margin-left: auto; font: 500 11.5px 'JetBrains Mono', monospace">{{f.stat}}</span></div>
+            <div style="padding: 6px 0; font: 400 11.5px/1.65 'JetBrains Mono', monospace; font-variant-ligatures: none">
+              <sc-for list="{{f.lines}}" as="d" hint-placeholder-count="6"><span style="display: flex; align-items: center; {{d.bg}}"><span style="flex: none; width: 34px; padding-right: 6px; text-align: right; color: #A3A39F">{{d.n}}</span><span style="flex: none; width: 14px; color: #6B6B67">{{d.m}}</span><span style="flex: 1; white-space: pre; overflow: hidden; {{d.cs}}">{{d.t}}</span><sc-if value="{{d.hasX}}" hint-placeholder-val="{{false}}"><span style="flex: none; margin-right: 8px; width: 16px; height: 16px; border-radius: 50%; background: #141414; color: #FFFFFF; font: 600 9.5px Inter, sans-serif; display: flex; align-items: center; justify-content: center">{{d.x}}</span></sc-if></span></sc-for>
+            </div>
+            <div style="border-top: 1px solid #F0F0ED; padding: 6px 0">
+              <sc-for list="{{f.ex}}" as="x" hint-placeholder-count="1"><div style="padding: 5px 12px; display: flex; gap: 8px; font-size: 12.5px; line-height: 1.4"><span style="flex: none; width: 16px; height: 16px; border-radius: 50%; background: #141414; color: #FFFFFF; font: 600 9.5px Inter, sans-serif; display: flex; align-items: center; justify-content: center">{{x.n}}</span>{{x.t}}</div></sc-for>
+            </div>
+          </div>
+        </sc-for>
+        <div style="position: absolute; left: 24px; right: 24px; bottom: 20px; padding: 12px 14px; display: flex; align-items: center; gap: 14px; background: #FFFFFF; border: 1px solid #DCDCD8; border-radius: 12px">
+          <span style="display: flex; flex-direction: column; gap: 3px; font-size: 12.5px"><span><b style="font-weight: 600">Checks</b> · make test-python: 418 passed · new test: passes · lint: clean</span><span style="color: #6B6B67">Nothing is committed yet. Approving lets Claude Code commit with sign-off (-s) in your fork, branch fix-fetchmany-size.</span></span>
+          <span style="margin-left: auto; display: flex; gap: 8px"><button type="button" onClick="{{approveReview}}" style="height: 36px; padding: 0 16px; border: none; border-radius: 9px; background: #141414; color: #FFFFFF; font: 600 13px Inter, sans-serif; cursor: pointer; white-space: nowrap">Approve and commit</button><button type="button" style="height: 36px; padding: 0 12px; border: 1px solid #DCDCD8; border-radius: 9px; background: #FFFFFF; font: 500 13px Inter, sans-serif; cursor: pointer; white-space: nowrap">Ask for changes in chat</button></span>
+        </div>
+      </section>
+    </sc-if>
+
+    <!-- handoff -->
+    <sc-if value="{{showHandoff}}" hint-placeholder-val="{{false}}">
+      <section aria-label="Handoff" style="position: absolute; z-index: 8; left: 180px; top: 96px; width: 760px; box-sizing: border-box; border: 2px dashed #141414; border-radius: 20px; background: rgba(252,252,251,0.92); padding: 28px 28px 24px; animation: mIn 280ms ease both">
+        <div style="position: absolute; left: 16px; top: -14px; padding: 0 8px; background: #FCFCFB; display: flex; align-items: center; gap: 8px; font-size: 13px"><span style="font-family: 'JetBrains Mono', monospace; font-weight: 600">#431</span><span style="font-weight: 600">Yours from here</span></div>
+        <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px"><span style="font-size: 20px; font-weight: 600">Committed and signed off. Push and open the PR yourself.</span><span style="font-size: 13.5px; color: #3D3D3A; line-height: 1.5">Commit 4e1a9c0 in your fork, branch fix-fetchmany-size. Conjury never writes to GitHub. Claude Code can run these for you only if you ask and confirm.</span></div>
+        <sc-for list="{{handoff}}" as="h" hint-placeholder-count="2">
+          <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px">
+            <span style="font-size: 12px; font-weight: 600"><span style="color: #8A8A85; margin-right: 6px">{{h.n}}</span>{{h.t}}</span>
+            <span style="display: flex; gap: 8px"><code style="flex: 1; min-height: 38px; box-sizing: border-box; padding: 9px 12px; border: 1px solid #E2E2DE; border-radius: 9px; background: #FFFFFF; font: 400 12.5px/1.5 'JetBrains Mono', monospace; white-space: pre-wrap">{{h.c}}</code><button type="button" onClick="{{h.copy}}" style="flex: none; width: 76px; height: 38px; border: 1px solid #DCDCD8; border-radius: 9px; background: #FFFFFF; font: 500 12.5px Inter, sans-serif; cursor: pointer">{{h.ct}}</button></span>
+          </div>
+        </sc-for>
+        <div style="display: flex; align-items: center; gap: 10px; padding-top: 6px; font-size: 12.5px; color: #3D3D3A"><span style="width: 8px; height: 8px; border-radius: 50%; border: 2px solid #2F6BEA; box-sizing: border-box"></span>Plan step 7 is yours. It ticks when the PR shows up on GitHub.</div>
+      </section>
+    </sc-if>
+
+    <!-- outside-task request -->
+    <sc-if value="{{showAsk}}" hint-placeholder-val="{{false}}">
+      <section role="alertdialog" aria-label="Claude Code asks to touch a file outside #431" style="position: absolute; z-index: 16; left: calc(50% - 280px); bottom: 86px; width: 560px; box-sizing: border-box; background: #FFFFFF; border: 1.5px solid #141414; border-radius: 14px; box-shadow: 0 20px 54px rgba(20,20,20,0.18); overflow: hidden; animation: mIn 240ms ease both">
+        <div style="padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 8px">
+          <span style="display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600"><span style="width: 9px; height: 9px; border-radius: 50%; border: 2px solid #2F6BEA; box-sizing: border-box"></span>Claude Code wants to edit a file outside #431</span>
+          <span style="display: flex; align-items: center; gap: 8px"><span style="font: 500 12.5px 'JetBrains Mono', monospace">query/src/executor.rs</span><span style="font-size: 12px; color: #6B6B67">Query layer · not in the plan · not explored by you</span></span>
+          <span style="padding: 8px 10px; border-left: 2px solid #141414; background: #FAFAF8; font-size: 12.5px; line-height: 1.45">“next_row() has no doc comment, and that’s why the bug was easy to miss. I’d add 2 lines explaining it returns one row at a time. Not needed for the fix.”</span>
+          <span style="font-size: 12px; color: #5C5C5C">It changes nothing until you answer. Saying yes adds this one file to the task, for this edit only.</span>
+        </div>
+        <div style="padding: 10px 16px; display: flex; gap: 8px; background: #FAFAF8; border-top: 1px solid #F0F0ED"><button type="button" onClick="{{askDone}}" style="height: 32px; padding: 0 14px; border: none; border-radius: 8px; background: #141414; color: #FFFFFF; font: 600 12.5px Inter, sans-serif; cursor: pointer">Allow this edit</button><button type="button" onClick="{{askDone}}" style="height: 32px; padding: 0 12px; border: 1px solid #DCDCD8; border-radius: 8px; background: #FFFFFF; font: 500 12.5px Inter, sans-serif; cursor: pointer">Keep to the plan</button><button type="button" style="height: 32px; padding: 0 12px; border: none; border-radius: 8px; background: transparent; font: 500 12.5px Inter, sans-serif; cursor: pointer">Ask why in chat</button></div>
+      </section>
+    </sc-if>
+
+    <!-- full map: the space canvas of nodes (no files, no widgets) -->
+    <sc-if value="{{showMapFull}}" hint-placeholder-val="{{false}}">
+      <section aria-label="Map, full view" style="position: absolute; z-index: 20; left: 356px; right: 66px; top: 70px; bottom: 86px; background: #FCFCFB; border: 1px solid #D4D4D0; border-radius: 16px; box-shadow: 0 24px 64px rgba(20,20,20,0.14); overflow: hidden; animation: mIn 260ms ease both">
+        <div style="position: relative; z-index: 2; height: 46px; padding: 0 10px 0 16px; display: flex; align-items: center; gap: 12px; background: #FFFFFF; border-bottom: 1px solid #F0F0ED">
+          <span style="font-size: 15px; font-weight: 600">Map</span><span style="font-size: 12.5px; color: #6B6B67">full view · {{fmLensT}}</span>
+          <span style="margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 11.5px; color: #5C5C5C"><span style="display: flex; align-items: center; gap: 5px"><span style="width: 14px; height: 10px; border: 1px solid #C4C4BF; border-radius: 2px; background-image: repeating-linear-gradient(135deg, rgba(20,20,20,0.16) 0 1px, transparent 1px 4px)"></span>fog</span><span style="display: flex; align-items: center; gap: 5px"><span style="width: 7px; height: 7px; border-radius: 50%; background: #141414"></span>agent editing</span><span>drag nodes to arrange</span></span>
+          <button type="button" onClick="{{closeMap}}" style="height: 30px; padding: 0 12px; border: 1px solid #DCDCD8; border-radius: 8px; background: #FFFFFF; font: 500 12.5px Inter, sans-serif; cursor: pointer">Back to canvas</button>
+        </div>
+        <div style="position: absolute; left: 0; right: 0; top: 46px; bottom: 0; background-image: radial-gradient(circle, rgba(20,20,20,0.085) 1px, transparent 1.3px); background-size: 20px 20px">
+          <sc-for list="{{fmClusters}}" as="c" hint-placeholder-count="1"><div style="position: absolute; box-sizing: border-box; border: 1.5px dashed #BDBDB8; border-radius: 16px; {{c.s}}"><span style="position: absolute; left: 12px; top: -10px; padding: 0 6px; background: #FCFCFB; font-size: 11.5px; font-weight: 600">{{c.t}}<span style="font-weight: 400; color: #77776F; margin-left: 5px">{{c.sub}}</span></span></div></sc-for>
+          <svg aria-hidden="true" width="1100" height="640" style="position: absolute; left: 0; top: 0; pointer-events: none">
+            <sc-for list="{{fmLinks}}" as="k" hint-placeholder-count="8"><path d="{{k.d}}" stroke="{{k.c}}" stroke-width="1.2" fill="none"></path></sc-for>
+          </svg>
+          <div aria-hidden="true" style="position: absolute; box-sizing: border-box; border: 1.5px dashed #2F6BEA; border-radius: 10px; pointer-events: none; {{fmView}}"><span style="position: absolute; right: 6px; bottom: -18px; font-size: 10.5px; color: #1D4FBF; white-space: nowrap">minimap view</span></div>
+          <sc-for list="{{fmNodes}}" as="n" hint-placeholder-count="10">
+            <div role="button" tabindex="0" aria-label="{{n.aria}}" onPointerDown="{{n.down}}" onPointerMove="{{n.move}}" onPointerUp="{{n.up}}" style="position: absolute; box-sizing: border-box; background: #FFFFFF; border-radius: 11px; padding: 9px 11px; display: flex; flex-direction: column; gap: 4px; cursor: grab; touch-action: none; user-select: none; transition: opacity 260ms ease, box-shadow 160ms ease; {{n.s}}">
+              <sc-if value="{{n.fog}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="position: absolute; inset: 0; border-radius: 10px; background-image: repeating-linear-gradient(135deg, rgba(20,20,20,0.055) 0 1px, transparent 1px 7px); pointer-events: none"></span></sc-if>
+              <span style="position: relative; display: flex; align-items: center; gap: 7px"><span style="{{n.g}}"></span><span style="font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{n.ts}}">{{n.t}}</span>
+                <span style="margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none">
+                  <sc-if value="{{n.edit}}" hint-placeholder-val="{{false}}"><span title="Claude Code editing" style="width: 7px; height: 7px; border-radius: 50%; background: #141414; animation: mPulse 1s ease-in-out infinite"></span></sc-if>
+                  <sc-for list="{{n.badges}}" as="b" hint-placeholder-count="1"><span style="height: 17px; padding: 0 5px; border-radius: 9px; font: 500 10px 'JetBrains Mono', monospace; display: flex; align-items: center; gap: 4px; {{b.s}}"><sc-if value="{{b.mk}}" hint-placeholder-val="{{false}}"><span style="display: inline-block; flex: none; width: 4px; height: 4px; transform: rotate(45deg); background: currentColor;"></span></sc-if>{{b.t}}</span></sc-for>
+                </span>
+              </span>
+              <sc-if value="{{n.hasSig}}" hint-placeholder-val="{{false}}"><span style="position: relative; font-size: 11.5px; line-height: 1.35; color: #141414; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{n.sig}}</span></sc-if>
+              <span style="position: relative; font-size: 11px; color: #77776F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{n.meta}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+    </sc-if>
+
+    <!-- minimap: centred on where you are, follows you; drag to pan, click to go -->
+    <section aria-label="Minimap" style="position: absolute; z-index: 21; left: 44px; bottom: 20px; width: 300px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCDCD8; border-radius: 12px; box-shadow: 0 6px 20px rgba(20,20,20,0.08); overflow: hidden">
+      <div style="height: 30px; padding: 0 6px 0 10px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #F0F0ED"><span style="font-size: 11.5px; font-weight: 600">Map</span><span style="font-size: 11px; color: #8A8A85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">you are in {{mmHere}}</span><sc-if value="{{mmPanned}}" hint-placeholder-val="{{false}}"><button type="button" onClick="{{mmRecenter}}" style="flex: none; height: 20px; padding: 0 6px; border: 1px solid #DCDCD8; border-radius: 5px; background: #FFFFFF; font: 500 10.5px Inter, sans-serif; cursor: pointer">Re-centre</button></sc-if><button type="button" aria-label="Open the full map" title="Full map (M)" onClick="{{openMap}}" class="m-ic" style="margin-left: auto; flex: none; width: 24px; height: 24px; border: none; border-radius: 6px; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M7 1.5h3.5V5M5 10.5H1.5V7M10.5 1.5L7 5M1.5 10.5L5 7" stroke="#141414" stroke-width="1.3" stroke-linecap="round"/></svg></button></div>
+      <div onPointerDown="{{mmDown}}" onPointerMove="{{mmMove}}" onPointerUp="{{mmUp}}" onPointerLeave="{{mmUp}}" style="position: relative; height: 170px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; background-image: radial-gradient(circle, rgba(20,20,20,0.07) 0.8px, transparent 1px); background-size: 11px 11px; {{mmBg}}">
+        <svg aria-hidden="true" width="300" height="170" style="position: absolute; left: 0; top: 0; pointer-events: none">
+          <sc-for list="{{mmLinks}}" as="k" hint-placeholder-count="6"><path d="{{k.d}}" stroke="#C4C4BF" stroke-width="1" fill="none"></path></sc-for>
+        </svg>
+        <sc-for list="{{mmClusters}}" as="c" hint-placeholder-count="1"><div aria-hidden="true" style="position: absolute; box-sizing: border-box; border: 1px dashed #BDBDB8; border-radius: 8px; pointer-events: none; {{c.s}}"></div></sc-for>
+        <sc-for list="{{mmPills}}" as="m" hint-placeholder-count="8">
+          <button type="button" aria-label="{{m.aria}}" onClick="{{m.go}}" style="position: absolute; height: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 6px; background: #FFFFFF; font: 500 9px Inter, sans-serif; color: #141414; cursor: pointer; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; {{m.s}}">
+            <sc-if value="{{m.fog}}" hint-placeholder-val="{{false}}"><span aria-hidden="true" style="position: absolute; inset: 0; background-image: repeating-linear-gradient(135deg, rgba(20,20,20,0.07) 0 1px, transparent 1px 5px); pointer-events: none"></span></sc-if>
+            <sc-if value="{{m.hasG}}" hint-placeholder-val="{{false}}"><span style="position: relative; {{m.g}}"></span></sc-if>
+            <span style="position: relative; overflow: hidden; text-overflow: ellipsis; {{m.ts}}">{{m.t}}</span>
+            <sc-if value="{{m.hasB}}" hint-placeholder-val="{{false}}"><span style="position: relative; flex: none; height: 13px; padding: 0 3px; border-radius: 7px; font: 500 8.5px 'JetBrains Mono', monospace; display: flex; align-items: center; gap: 3px; {{m.bs}}"><sc-if value="{{m.bEdit}}" hint-placeholder-val="{{false}}"><span style="width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: mPulse 1s ease-in-out infinite"></span></sc-if><sc-if value="{{m.bMk}}" hint-placeholder-val="{{false}}"><span style="display: inline-block; flex: none; width: 3.5px; height: 3.5px; transform: rotate(45deg); background: currentColor;"></span></sc-if>{{m.b}}</span></sc-if>
+          </button>
+        </sc-for>
+      </div>
+      <div style="height: 22px; padding: 0 10px; display: flex; align-items: center; gap: 6px; border-top: 1px solid #F0F0ED; font-size: 10px; color: #8A8A85">drag to pan · click to go · M opens the full map</div>
+    </section>
+
+    <!-- chat dock -->
+    <div style="position: absolute; z-index: 15; left: 50%; bottom: 20px; transform: translateX(-50%); width: 540px; height: 50px; box-sizing: border-box; padding: 0 6px 0 8px; display: flex; align-items: center; gap: 8px; background: #FFFFFF; border: 1px solid #D4D4D0; border-radius: 25px; box-shadow: 0 10px 30px rgba(20,20,20,0.10)">
+      <span style="flex: none; height: 30px; padding: 0 10px; border-radius: 15px; background: #F1F1EE; font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 6px"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" stroke="#141414" stroke-width="1.5" stroke-linejoin="round"/></svg>{{chatScope}}</span>
+      <sc-if value="{{hasAgent}}" hint-placeholder-val="{{true}}">
+        <input type="text" aria-label="Message Claude Code" placeholder="{{chatPh}}" style="flex: 1; min-width: 0; height: 36px; border: none; outline: none; font: 400 13.5px Inter, sans-serif; background: transparent"/>
+        <button type="button" aria-label="Expand chat" class="m-ic" style="flex: none; width: 34px; height: 34px; border: none; border-radius: 17px; background: transparent; cursor: pointer">⌃</button>
+        <button type="button" aria-label="Send" style="flex: none; width: 36px; height: 36px; border: none; border-radius: 18px; background: #141414; color: #FFFFFF; cursor: pointer">↑</button>
+      </sc-if>
+      <sc-if value="{{noAgent}}" hint-placeholder-val="{{false}}">
+        <input type="text" aria-label="Message Claude Code" aria-disabled="true" readonly placeholder="No agent connected" style="flex: 1; min-width: 0; height: 36px; border: none; outline: none; font: 400 13.5px Inter, sans-serif; background: transparent; color: #8A8A85"/>
+        <button type="button" style="flex: none; height: 36px; padding: 0 14px; border: none; border-radius: 18px; background: #141414; color: #FFFFFF; font: 600 12.5px Inter, sans-serif; cursor: pointer">Connect Claude Code</button>
+      </sc-if>
+    </div>
+
+    <sc-if value="{{showReplay}}" hint-placeholder-val="{{false}}"><button type="button" onClick="{{replay}}" style="position: absolute; z-index: 15; right: 16px; bottom: 26px; height: 30px; padding: 0 10px; border: 1px dashed #C4C4BF; border-radius: 8px; background: #FFFFFF; font: 500 12px Inter, sans-serif; color: #5C5C5C; cursor: pointer">Demo · replay</button></sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["root","layer","take","map","working","review","handoff","ask","busy"],"default":"root"},"lens":{"editor":"enum","options":["fits","alive","help","changed"],"default":"fits"},"agent":{"editor":"enum","options":["connected","none"],"default":"connected"},"width":{"editor":"enum","options":["1440","1280"],"default":"1440"},"fly":{"editor":"enum","options":["auto","none","nav","act","docs","gather","tests","file","plan","expl","pack","addpack"],"default":"auto"},"pin":{"editor":"enum","options":["closed","open"],"default":"closed"},"pack":{"editor":"enum","options":["contribute","none"],"default":"contribute"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  componentDidMount() { if ((this.props.screen || 'root') === 'working') this.play(); var self = this; this.onKey = function (e) { if (e.key === 'Escape') self.setState({ fly: null, mapFull: false, pinOpen: false }); if ((e.key === 'm' || e.key === 'M') && !(document.activeElement && document.activeElement.tagName === 'INPUT')) self.setState({ mapFull: !self.state.mapFullNow }); }; window.addEventListener('keydown', this.onKey); }
+  componentWillUnmount() { clearInterval(this.iv); window.removeEventListener('keydown', this.onKey); }
+  play() {
+    var self = this; clearInterval(this.iv); this.t0 = performance.now(); this.setState({ T: 0 });
+    this.iv = setInterval(function () { var T = (performance.now() - self.t0) / 1000; if (T > 10) { T = 10; clearInterval(self.iv); } self.setState({ T: T }); }, 100);
+  }
+  glyph(sev, z) {
+    z = z || 8; var s = 'display:inline-block;flex:none;width:' + z + 'px;height:' + z + 'px;box-sizing:border-box;';
+    if (sev === 'amber') return s + 'border-radius:2px;background:#C98A00;';
+    if (sev === 'blue') return s + 'border-radius:50%;border:2px solid #2F6BEA;';
+    if (sev === 'gray') return s + 'border-radius:50%;border:2px solid #8E8E92;';
+    if (sev === 'red') return s + 'border-radius:50%;background:#D23B2C;';
+    return s + 'display:none;';
+  }
+  AREAS() {
+    // id, name, role, meta, x, y, lens data
+    return [
+      ['python', 'Python bindings', 'PyO3 wrapper around the core', 'Rust + Python · 23 files', 214, 160, { alive: [0.45, 'warm · 38 commits / 30 d'], help: [1, '6 good first issues · best fit', 'best'], changed: ['cursor.rs changed'] }],
+      ['node', 'Node bindings', 'napi-rs wrapper', 'Rust + TS · 19 files', 300, 314, { alive: [0.12, 'quiet · 6 commits'], help: [0.3, '1 issue · needs TypeScript'], changed: null }],
+      ['go', 'Go bindings', 'cgo over the C API', 'Go · 14 files', 214, 468, { alive: [0.07, 'quiet · 3 commits'], help: [0.3, 'no beginner issues'], changed: null }],
+      ['query', 'Query layer', 'parser, planner, executor', 'Rust · 58 files', 640, 236, { alive: [0.85, 'hot · 92 commits'], help: [0.3, 'no beginner issues'], changed: ['3 files changed'] }],
+      ['storage', 'Storage engine', 'pages, WAL, compaction', 'Rust · 71 files', 922, 286, { alive: [1, 'hot · 120 commits'], help: [0.3, 'no beginner issues'], changed: null }],
+      ['docs', 'Docs', 'guide and API reference', 'Markdown · 40 pages', 640, 548, { alive: [0.35, 'warm · 21 commits'], help: [1, '4 good first issues · second', 'second'], changed: null }],
+      ['tooling', 'Tooling and CI', 'make, GitHub Actions', 'YAML + make · 12 files', 922, 548, { alive: [0.4, 'warm · 30 commits'], help: [0.3, 'no beginner issues'], changed: ['CI config changed'] }]
+    ];
+  }
+  LAYER(expanded) {
+    // python bindings layer objects: id, name, ext, role, x, y, w, h, pins
+    var o = [
+      ['init', '__init__.py', 'py', 'the package entry point', 104, 150, 210, 64, []],
+      ['pyi', 'cursor.pyi', 'pyi', 'types for Cursor', 150, 244, 210, 64, ['#440']],
+      ['conn', 'connection.rs', 'rs', 'open, execute', 840, 120, 180, 64, ['#436']],
+      ['test', 'test_cursor.py', 'py', '14 tests for Cursor', 104, 436, 246, 64, ['#444']],
+      ['toml', 'pyproject.toml', 'toml', 'build with maturin', 446, 560, 210, 64, []]
+    ];
+    if (expanded) o.push(['cur', 'cursor.rs', 'rs', '', 446, 120, 380, 262, []]);
+    else o.push(['cur', 'cursor.rs', 'rs', 'Cursor · fetchone, fetchmany', 470, 150, 230, 64, ['#431']]);
+    return o;
+  }
+  renderVals() {
+    var self = this, st = this.state, p = this.props;
+    var screen = st.screen || p.screen || 'root', lens = st.lens || p.lens || 'fits';
+    if (screen === 'review' && st.approved) screen = 'handoff';
+    var isRoot = screen === 'root', isLayer = screen === 'layer', isTake = screen === 'take';
+    var isWork = ['working', 'review', 'handoff', 'ask', 'busy', 'map'].indexOf(screen) >= 0;
+    var T = screen === 'working' ? (st.T === undefined ? 0 : st.T) : (screen === 'ask' || screen === 'map' ? 5 : (isWork ? 10 : 0));
+    var noAgent = p.agent === 'none';
+    var W = p.width === '1280' ? 1280 : 1440;
+    var gatherOpen = isTake && !st.gClosed;
+    var dflt = { take: 'plan', working: 'expl', busy: 'tests', review: 'plan' }[screen] || null;
+    if (p.fly && p.fly !== 'auto') dflt = p.fly === 'none' ? null : p.fly;
+    var fly = st.fly !== undefined ? st.fly : dflt;
+    var hl = st.hl || null;
+    var mapFull = st.mapFull !== undefined ? st.mapFull : screen === 'map';
+    var pinOpen = st.pinOpen !== undefined ? st.pinOpen : (isLayer && p.pin === 'open');
+    var review = screen === 'review', handoffOn = screen === 'handoff', asking = screen === 'ask' && !st.askDone;
+    var focusSection = gatherOpen || review || handoffOn;
+    var pack = st.pack !== undefined ? st.pack : p.pack !== 'none';
+    var pinsOn = st.pinsOn !== undefined ? st.pinsOn : true;
+    var showPins = pack && pinsOn;
+    if (!pack && lens === 'help') lens = 'fits';
+
+    var crumbs = isRoot ? [{ t: 'lumen', sep: false, s: 'font-weight:600;' }]
+      : [{ t: 'lumen', sep: false, s: 'color:#6B6B67;' }, { t: 'Python bindings', sep: true, s: 'font-weight:600;' }];
+    var summary = isRoot ? (pack ? 'An embedded database in Rust with Python, Node and Go bindings · Contribute pack: first contribution, Python, a weekend' : 'An embedded database in Rust with Python, Node and Go bindings · no pack: studying the repo')
+      : 'PyO3 wrapper that turns lumen’s Rust core into a Python package · 23 files, 4 parts';
+
+    var sections = [], objs = [], flows = [], flowLabels = [];
+    if (isRoot) {
+      sections = [[190, 116, 362, 470, 'Bindings', 'how your code calls lumen'], [612, 196, 562, 222, 'Core', 'where queries run and data lives'], [612, 512, 562, 164, 'Around the code', 'docs, build and CI']];
+      var flowOn = lens === 'fits';
+      this.AREAS().forEach(function (a) {
+        var L = a[6], em = 1, chip = '', chipS = '', chipG = false, chipGS = '', heat = false, heatW = '', heatT = '', border = '#BDBDB8', g = '';
+        if (lens === 'help') { em = L.help[0]; chip = L.help[1]; chipG = true; chipGS = 'display:inline-block;width:5px;height:5px;transform:rotate(45deg);background:currentColor;'; if (L.help[2] === 'best') { chipS = 'background:#141414;color:#FFFFFF;'; border = '#141414'; } else if (L.help[2] === 'second') { chipS = 'border:1px solid #141414;'; border = '#141414'; } else chipS = 'color:#77776F;'; }
+        if (lens === 'alive') { heat = true; heatW = 'width:' + Math.round(L.alive[0] * 100) + '%;'; heatT = L.alive[1]; em = 0.45 + L.alive[0] * 0.55; border = L.alive[0] > 0.6 ? '#141414' : '#BDBDB8'; }
+        if (lens === 'changed') { if (L.changed) { chip = L.changed[0]; chipS = 'border:1px solid #DCDCD8;'; chipG = true; chipGS = self.glyph('gray', 7); border = '#141414'; } else em = 0.35; }
+        objs.push({ isArea: true, isFile: false, isDiff: false, t: a[1], role: a[2], meta: a[3], fog: true, hasG: false, g: g,
+          hasChip: !!chip, chip: chip, chipS: chipS, chipG: chipG, chipGS: chipGS, hasHeat: heat, heatW: heatW, heatT: heatT, pins: [],
+          aria: a[1] + ' area, not explored yet', _x: a[4], _w: 224, go: function () { self.setState({ screen: a[0] === 'python' ? 'layer' : (st.screen || screen) }); },
+          s: 'left:' + a[4] + 'px;top:' + a[5] + 'px;width:224px;border:1.5px solid ' + border + ';opacity:' + em + ';box-shadow:0 1px 2px rgba(20,20,20,0.05);' });
+      });
+      var ch = flowOn ? '#8A8A85' : 'rgba(138,138,133,0.25)';
+      flows = [
+        ['M170 364 C 190 364, 195 205, 212 205', ch, ''], ['M170 364 C 230 364, 260 360, 298 360', ch, ''], ['M170 364 C 190 364, 195 514, 212 514', ch, ''],
+        ['M440 205 C 540 205, 560 270, 638 270', ch, ''], ['M526 360 C 590 360, 590 300, 638 296', ch, ''], ['M440 514 C 560 514, 600 330, 638 316', ch, ''],
+        ['M866 276 C 896 276, 892 326, 920 326', ch, '']
+      ].map(function (f) { return { d: f[0], c: f[1], dash: f[2] }; });
+      flowLabels = flowOn ? [['execute(sql)', 540, 226], ['pages', 870, 300]].map(function (l) { return { t: l[0], s: 'left:' + l[1] + 'px;top:' + l[2] + 'px;' }; }) : [];
+      objs.push({ isArea: false, isFile: false, isProg: true, isDiff: false, fog: false, pins: [], aria: 'A program using lumen', _x: 34, _w: 136, go: function () {}, s: 'left:34px;top:334px;width:136px;border:1.5px dashed #8A8A85;' });
+    } else {
+      var faint = gatherOpen;
+      sections = [[84, 116, 310, 152, 'Python API', 'what you import'], [430, 92, 600, 380, 'Rust wrapper', 'PyO3 · turns Rust into Python'], [84, 404, 290, 120, 'Tests', 'pytest'], [430, 532, 250, 104, 'Build', 'maturin']];
+      if (isTake || isLayer) sections[1] = [430, 92, 600, 120, 'Rust wrapper', 'PyO3 · turns Rust into Python'];
+      flows = [['M209 214 L209 230', '#8A8A85', ''], ['M360 276 C 400 276, 420 180, 444 172', '#8A8A85', ''], [isWork ? 'M826 300 C 940 300, 960 292, 1058 292' : 'M700 190 C 800 250, 960 292, 1058 292', 'rgba(138,138,133,0.55)', '4 4']].map(function (f) { return { d: f[0], c: f[1], dash: f[2] }; });
+      flowLabels = [['PyO3', 384, 206]].map(function (l) { return { t: l[0], s: 'left:' + l[1] + 'px;top:' + l[2] + 'px;' }; });
+      var testFail = isWork && T >= 0.8, testPass = isWork && T >= 7.6, testRun = isWork && T >= 6.6 && !testPass;
+      this.LAYER(isWork).forEach(function (o) {
+        var isCur = o[0] === 'cur';
+        objs.push({ isArea: false, isFile: !(isWork && isCur), isDiff: isWork && isCur, t: o[1], ext: o[2], role: o[3], fog: false,
+          pins: (showPins ? o[8] : []).map(function (pp) { var mine = pp === '#431' && !isLayer; return { t: pp, go: function (e) { if (e && e.stopPropagation) e.stopPropagation(); if (pp === '#431' && isLayer) self.setState({ pinOpen: !pinOpen }); }, s: mine ? 'background:#141414;color:#FFFFFF;' : (pp === '#431' ? 'border:1.5px solid #141414;background:#FFFFFF;color:#141414;' : 'border:1px solid #DCDCD8;background:#FFFFFF;color:#3D3D3A;') }; }),
+          hasTest: isWork && o[0] === 'test', testG: testPass ? 'color:#141414;' : '', testT: testPass ? '✓ passed · 14:52 · after the fix' : (testRun ? '… running again' : (testFail ? '✕ failed · 14:46 · got 100 rows, expected 2' : 'not run yet')),
+          aria: o[1], _x: o[4], _w: isWork && o[0] === 'test' ? 290 : o[6], go: function () { if (isLayer && isCur) self.setState({ pinOpen: !pinOpen }); },
+          s: 'left:' + o[4] + 'px;top:' + o[5] + 'px;width:' + o[6] + 'px;' + (isWork && isCur ? 'height:' + o[7] + 'px;' : '') + (isWork && o[0] === 'test' ? 'width:290px;' : '') + 'border:1.5px solid ' + (isCur ? '#141414' : '#BDBDB8') + ';' + (isWork && isCur ? 'box-shadow:0 0 0 5px rgba(20,20,20,0.07), 0 10px 26px rgba(20,20,20,0.10);' : 'box-shadow:0 1px 2px rgba(20,20,20,0.05);') });
+      });
+      objs.push({ isArea: false, isFile: true, isDiff: false, t: 'Query layer', ext: '›', role: 'Executor::fetch · not explored', fog: true, pins: [], hasTest: false, aria: 'Query layer, next layer', _x: 1060, _w: 200, go: function () {}, s: 'left:1060px;top:262px;width:200px;border:' + (asking ? '2px solid #2F6BEA;box-shadow:0 0 0 5px rgba(47,107,234,0.14);opacity:1;' : '1.5px dashed #BDBDB8;opacity:0.7;') });
+      objs.push({ isArea: false, isFile: false, isProg: true, isDiff: false, fog: false, pins: [], aria: 'A program using lumen', _x: 104, _w: 150, go: function () {}, s: 'left:104px;top:34px;width:150px;border:1.5px dashed #8A8A85;' });
+      flows.push({ d: 'M180 98 C 180 122, 205 126, 206 146', c: '#8A8A85', dash: '' });
+    }
+    sections = sections.map(function (s) { return { t: s[4], sub: s[5], s: 'left:' + s[0] + 'px;top:' + s[1] + 'px;width:' + s[2] + 'px;height:' + s[3] + 'px;' }; });
+
+    // diff for working
+    var D = [[138, ' ', '#[pyo3(signature = (size=None))]', 0, ''], [139, ' ', 'fn fetchmany(&mut self, py: Python,', 0, ''], [140, ' ', '    size: Option<usize>) -> .. {', 0, ''], [141, ' ', '  let mut rows = Vec::new();', 0, ''],
+      [142, '−', '  let n = self.arraysize;', 2.0, 'del'], [142, '+', '  let n = size.unwrap_or(self.arraysize);', 3.0, '1'], [143, '+', '  if n == 0 { return Ok(rows); }', 4.4, '2'], [144, ' ', '  for _ in 0..n {', 0, ''], [145, ' ', '    match self.inner.next_row()? {', 0, '']];
+    var diff = D.filter(function (d) { return d[4] !== '1' && d[4] !== '2' || T >= d[3]; }).map(function (d) {
+      var del = d[4] === 'del' && T >= d[3], add = d[4] === '1' || d[4] === '2', lit = hl && hl === d[4];
+      return { n: d[0], m: del ? '−' : (add ? '+' : ' '), t: d[2], hasX: add, x: d[4],
+        bg: lit ? 'background:#FFF4D6;' : (add ? 'background:#F1F1EE;box-shadow:inset 2px 0 0 #141414;' : (del ? 'background:#FAFAF8;' : '')),
+        cs: del ? 'color:#8A8A85;text-decoration:line-through;' : (add ? 'color:#141414;font-weight:500;' : 'color:#3D3D3A;') };
+    });
+
+    // rails
+    var leftRail = [['Navigator: where am I, recent places, jump', 'nav'], ['Activity', 'act'], ['Packages and docs (concept)', 'docs']].map(function (r) {
+      var on = fly === r[1];
+      return { l: r[0], nav: r[1] === 'nav', act: r[1] === 'act', docs: r[1] === 'docs', on: on ? 'true' : 'false', s: on ? 'background:#141414;color:#FFFFFF;' : 'background:transparent;color:#141414;', go: function () { self.setState({ fly: on ? null : r[1] }); } };
+    });
+    var stepDone = isWork ? (review || handoffOn ? 6 : (screen === 'ask' ? 3 : (T >= 6.2 ? 4 : 3))) : 0;
+    var rightRail = [];
+    var hasTask = !isRoot && !isLayer;
+    rightRail.push({ isHead: true, isBtn: false, l: 'TOOLS', bt: 'none' },
+      { isBtn: true, gather: true, l: 'Gather: everything for one thing', k: 'gather', b: isTake ? '4' : '', bs: 'background:#141414;color:#FFFFFF;' },
+      { isBtn: true, file: true, l: 'File view', k: 'file' },
+      { isBtn: true, expl: true, l: 'Explainer', k: 'expl', b: isWork ? String(T >= 8.2 ? 3 : (T >= 4.6 ? 2 : (T >= 3.2 ? 1 : 0))) : '', bs: 'background:#141414;color:#FFFFFF;', busy: screen === 'working' && T < 8.2 });
+    if (pack) {
+      rightRail.push({ isHead: true, isBtn: false, mk: true, l: 'PACK', bt: '1px solid #F0F0ED' },
+        { isBtn: true, pack: true, l: 'Contribute pack: on for this space', k: 'pack' },
+        { isBtn: true, pins: true, l: pinsOn ? 'Issue pins: on (click to hide)' : 'Issue pins: off (click to show)', k: 'pins', b: pinsOn ? '4' : '', bs: 'background:#FFFFFF;color:#141414;box-shadow:inset 0 0 0 1px #141414;', toggle: true });
+      if (hasTask) rightRail.push({ isHead: true, isBtn: false, mk: true, l: '#431', bt: '1px solid #F0F0ED' },
+        { isBtn: true, plan: true, l: 'Plan', k: 'plan', b: isWork ? stepDone + '/7' : '7', bs: isWork ? 'background:#141414;color:#FFFFFF;' : 'background:#2F6BEA;color:#FFFFFF;' },
+        { isBtn: true, tests: true, l: 'Tests', k: 'tests', b: isWork ? (T >= 7.6 ? '✓' : (T >= 0.8 ? '✕' : '')) : '', bs: isWork && T >= 7.6 ? 'background:#141414;color:#FFFFFF;' : 'background:#D23B2C;color:#FFFFFF;', busy: screen === 'working' && T >= 6.6 && T < 7.6 },
+        { isBtn: true, review: true, l: 'Change review', k: 'review', b: review ? '' : '', dis: !isWork },
+        { isBtn: true, handoff: true, l: 'PR handoff', k: 'handoff', dis: !isWork });
+    }
+    rightRail.push({ isHead: true, isBtn: false, l: '', bt: '1px solid #F0F0ED' }, { isBtn: true, add: true, l: 'Add a pack', k: 'addpack' });
+    rightRail = rightRail.map(function (r) {
+      if (!r.isBtn) return r;
+      var on = r.k === fly || (r.k === 'review' && review) || (r.k === 'handoff' && handoffOn);
+      var sty = on ? 'background:#141414;color:#FFFFFF;' : 'background:transparent;color:#141414;';
+      if (r.toggle) sty = pinsOn ? 'background:#F1F1EE;color:#141414;' : 'background:transparent;color:#A3A39F;';
+      if (r.dis) sty += 'opacity:0.35;cursor:default;';
+      return Object.assign({ plan: false, gather: false, expl: false, tests: false, file: false, pack: false, pins: false, review: false, handoff: false, add: false, mk: false, isHead: false, busy: false, hasBadge: !!r.b, on: on ? 'true' : 'false',
+        s: sty,
+        go: function () {
+          if (r.dis) return;
+          if (r.k === 'pins') return self.setState({ pinsOn: !pinsOn, pinOpen: false });
+          if (r.k === 'review') return self.setState({ screen: 'review', approved: false, fly: null });
+          if (r.k === 'handoff') return self.setState({ screen: 'review', approved: true, fly: null });
+          self.setState({ fly: fly === r.k ? null : r.k });
+        } }, r);
+    });
+
+    var P = [['Claim it: comment on #431', 'you post it · Conjury never writes to GitHub', 'You'], ['Reproduce: fetchmany(2) on 100 rows', 'expect 2 rows, today 100', 'Agent'], ['Write a failing test in test_cursor.py', 'copy the shape of PR #402', 'Agent'], ['Fix fetchmany in cursor.rs', 'read size, fall back to arraysize', 'Agent'], ['Run make test-python', 'the whole suite', 'Agent'], ['Update the stub in cursor.pyi', 'only if the signature changes', 'Agent'], ['Commit with -s, push, open the PR', 'you do this · commands provided', 'You']];
+    var plan = P.map(function (q, i) {
+      var done = i < stepDone, run = isWork && i === stepDone && q[2] !== 'You' && screen !== 'ask';
+      var sub = q[1]; if (i === 5 && stepDone > 5) sub = 'skipped: the stub already says int | None'; if (i === 6 && stepDone === 6) sub = 'yours next · see the handoff';
+      return { t: q[0], sub: sub, who: q[2], done: done, run: run, ts: done ? 'color:#6B6B67;' : '',
+        whoS: q[2] === 'You' ? 'background:#E8EFFD;color:#1D4FBF;' : 'background:#F1F1EE;color:#141414;',
+        box: done ? 'background:#141414;border:1.5px solid #141414;' : (run ? 'border:1.5px solid #141414;' : 'border:1.5px solid #ABABA6;') };
+    });
+
+    var EX = [['1', 'Read size, and fall back to arraysize when size is None. This is the bug: size was never read.', 'cursor.rs:142', 3.2], ['2', 'size=0 returns an empty list, the same as sqlite3. @tkade agreed in the thread.', 'cursor.rs:143', 4.6], ['3', 'The new test asks for 2, 0 and None rows and checks each count.', 'test_cursor.py:88–104', 8.2]];
+    var expl = EX.filter(function (x) { return T >= x[3]; }).map(function (x) {
+      return { n: x[0], t: x[1], where: x[2], bg: hl === x[0] ? 'background:#FFF4D6;' : '', enter: function () { self.setState({ hl: x[0] }); }, leave: function () { self.setState({ hl: null }); } };
+    });
+
+    var G = [
+      ['1', 'Python bindings › Python API', 'cursor.pyi', 'the signature', 'def fetchmany(self,\n    size: int | None = None\n) -> list[Row]: ...', 'What you call. size is optional.', 24, 70, false],
+      ['2', 'Python bindings › Rust wrapper', 'cursor.rs', '~line 140', 'fn fetchmany(.., size)\n  let n = self.arraysize;\n  for _ in 0..n {', 'Where it breaks: size comes in and is never read.', 344, 70, false],
+      ['3', 'Query layer › Executor · mapped lightly', 'executor.rs', 'fetch', 'pub fn next_row(&mut self)\n  -> Result<Option<Row>>', 'Gives one row at a time. Not the bug; good to know.', 664, 70, true],
+      ['4', 'Python bindings › Tests', 'test_cursor.py', '14 tests', 'def test_fetchmany_default():\n  rows = c.fetchmany()\n  assert len(rows) == 100', 'Checks the default only. Nothing asks for size.', 344, 330, false]
+    ];
+    var gathered = G.map(function (g) { return { n: g[0], layer: g[1], f: g[2], where: g[3], code: g[4], why: g[5], fog: g[8], s: 'left:' + g[6] + 'px;top:' + g[7] + 'px;width:250px;' }; });
+
+    // generic flyouts
+    var flyRight = ['gather', 'tests', 'file', 'plan', 'expl', 'pack', 'addpack'].indexOf(fly) >= 0, flyLeft = ['nav', 'act', 'docs'].indexOf(fly) >= 0;
+    var R = function (ic, t, m, r, opts) { opts = opts || {}; return { hasIc: !!ic, ic: ic, icS: opts.icS || 'background:#F1F1EE;', t: t, m: m, hasR: !!r, r: r, rs: opts.rs || 'color:#6B6B67;', ts: opts.ts || '', bg: opts.bg || '' }; };
+    var GF = {
+      nav: { title: 'Navigator', sub: 'where you are, where you were', hasInput: true, input: 'Jump to a file, part or area…', inS: 'color:#8A8A85;border-color:#DCDCD8;',
+        groups: [{ t: 'You are here', rows: [R('', isRoot ? 'lumen' : 'lumen › Python bindings', isRoot ? 'root layer · 7 areas' : 'layer · 4 parts · 23 files', 'here', { bg: 'background:#F5F5F2;', ts: 'font-weight:600;', rs: 'color:#141414;font-weight:500;' })] },
+          { t: 'Recent', rows: [R('rs', 'cursor.rs', 'Python bindings › Rust wrapper', '2 min'), R('#', 'Gather #431', 'temporary section · 4 pieces', '10 min'), R('', 'lumen', 'root layer', '1 h'), R('', 'Docs', 'area · not explored', 'Tue')] }],
+        foot: 'Also: ⌘K to jump, M for the map, Esc to close any flyout.' },
+      act: { title: 'Activity', sub: 'what happened, newest first',
+        groups: [{ t: 'Today', rows: [R('CC', 'Ran the new test: passed', 'Tests · test_cursor.py', '14:52', { icS: 'background:#141414;color:#FFFFFF;' }), R('CC', 'Edited cursor.rs, lines 142–143', 'in your fork · read-only here', '14:51', { icS: 'background:#141414;color:#FFFFFF;' }), R('You', 'Approved the plan for #431', '7 steps', '14:20', { icS: 'background:#E8EFFD;color:#1D4FBF;' }), R('CC', 'Gathered #431', '4 pieces from 3 layers', '14:18', { icS: 'background:#141414;color:#FFFFFF;' }), R('You', 'Took #431', 'pin on cursor.rs', '14:17', { icS: 'background:#E8EFFD;color:#1D4FBF;' })] }] },
+      docs: { title: 'Packages and docs', sub: 'for cursor.rs · fetchmany', concept: true,
+        groups: [{ t: 'Docs it would surface', rows: [R('↗', 'PEP 249 · Cursor.fetchmany', 'peps.python.org · size defaults to arraysize', ''), R('↗', 'PyO3 · #[pyo3(signature)]', 'pyo3.rs · optional arguments', ''), R('↗', 'sqlite3 · Cursor.fetchmany', 'docs.python.org · the behaviour to match', '')] },
+          { t: 'Packages', rows: [R('pkg', 'pyo3 0.22', 'from bindings/python/Cargo.toml', ''), R('pkg', 'maturin', 'from pyproject.toml', '')] }],
+        foot: 'Results would be marked ↗ outside data, like everything else from the web.' },
+      gather: { title: 'Gather', sub: 'everything for one thing, in one section', hasInput: true, input: '#431 · fetchmany(size)', inS: '',
+        groups: [{ t: 'On the canvas', rows: [R('4', 'Everything responsible for fetchmany(size)', 'cursor.pyi → cursor.rs → executor.rs · test_cursor.py', gatherOpen ? 'shown' : 'Show', { icS: 'background:#141414;color:#FFFFFF;', rs: 'color:#141414;font-weight:500;' })] },
+          { t: 'Earlier', rows: [R('6', 'Where rows are read from disk', 'asked yesterday · 3 layers', 'Show')] }],
+        foot: 'Claude Code assembles it on request. The result is a temporary dotted section; closing it restores the canvas.' },
+      tests: { title: 'Tests', sub: '#431 · runs in your fork',
+        groups: [{ t: 'New test', rows: [R('✕', 'test_fetchmany_respects_size', 'failed 14:46 · got 100 rows, expected 2', 'run 1', { icS: 'background:#D23B2C;color:#FFFFFF;' }), R('✓', 'test_fetchmany_respects_size', 'passed 14:52 · after the fix', 'run 2', { icS: 'background:#141414;color:#FFFFFF;', ts: 'font-weight:600;' })] },
+          { t: 'Whole suite', rows: [R('✓', 'make test-python', '418 passed · 3 min 4 s', '14:56', { icS: 'background:#141414;color:#FFFFFF;' })] }],
+        foot: 'Claude Code runs them in your terminal. Conjury shows the results; it never runs code itself.' },
+      pack: { title: 'Contribute pack', sub: 'on for this space · from your brief',
+        groups: [{ t: 'Adds to this space', rows: [R('◆', 'Issue pins', 'an overlay on files · toggle with the pin button', pinsOn ? 'On' : 'Off', { rs: 'color:#141414;font-weight:500;' }), R('◆', 'Lens: Where I can help', 'issues that fit your brief'), R('◆', 'Plan', 'steps you approve; ticked by you or the agent'), R('◆', 'Tests', 'runs, failing → passing'), R('◆', 'Change review', 'the full diff before commit'), R('◆', 'PR handoff', 'commands to push and open the PR')] }],
+        hasAction: true, action: 'Turn off for this space', actS: 'background:#FFFFFF;color:#141414;border:1px solid #DCDCD8;',
+        foot: 'Without it the space keeps the base: map, canvas, three lenses and the universal tools. Nothing you made is lost.' },
+      addpack: { title: 'Add a pack', sub: 'one purpose each',
+        groups: [{ t: 'Packs', rows: [R('◆', 'Contribute', 'issue pins, Where I can help, Plan, Tests, review, PR handoff', pack ? 'On' : 'Built', { icS: 'background:#141414;color:#FFFFFF;', rs: 'color:#141414;font-weight:600;' }), R('◇', 'Study', 'a reading order through the code, checks on what you read', 'Concept', { rs: 'color:#8A8A85;border:1px dashed #A3A39F;border-radius:4px;padding:1px 5px;' }), R('◇', 'Review a PR', 'a PR’s changes placed on the map; comments as pins', 'Concept', { rs: 'color:#8A8A85;border:1px dashed #A3A39F;border-radius:4px;padding:1px 5px;' }), R('◇', 'Evaluate a library', 'health, API surface, how it is used here', 'Concept', { rs: 'color:#8A8A85;border:1px dashed #A3A39F;border-radius:4px;padding:1px 5px;' })] }],
+        hasAction: !pack, action: 'Add Contribute to this space', actS: 'background:#141414;color:#FFFFFF;',
+        foot: 'Packs can be added from the brief or here, any time. Only Contribute is built; the others are concepts.' },
+      file: { title: 'File view', sub: 'cursor.rs · how to show it',
+        groups: [{ t: 'Show as', rows: [R('▥', 'Inline diff', 'changes in place · now', '✓', { rs: 'color:#141414;font-weight:600;', bg: 'background:#F5F5F2;' }), R('▯▯', 'Side by side', 'before | after, aligned', ''), R('≡', 'Whole file', '312 lines, changes marked', ''), R('#', 'Only what #431 touches', 'fetchmany and its callers', '')] }],
+        foot: 'Read-only. You edit in your editor; the agent edits in your fork.' }
+    };
+    var gf = GF[fly] || null;
+    if (gf) { gf.side = flyLeft ? 'left:66px;' : 'right:66px;'; gf.hasInput = !!gf.hasInput; gf.concept = !!gf.concept; gf.hasFoot = !!gf.foot; gf.groups = gf.groups || []; gf.hasAction = !!gf.hasAction; gf.action = gf.action || ''; gf.actS = gf.actS || ''; }
+    // fade objects under a flyout
+    var fl = flyRight ? W - 406 : (flyLeft ? 406 : null);
+    objs.forEach(function (o) { if (fl !== null && o._x !== undefined && (flyRight ? o._x + o._w > fl : o._x < fl)) o.s += 'opacity:0.28;'; });
+
+    // review files
+    var tLines = [[86, ' ', 'def test_fetchmany_default(c):', ''], [87, ' ', '    assert len(c.fetchmany()) == 100', ''], [88, '+', '@pytest.mark.parametrize("size,want",', '3'], [89, '+', '    [(2, 2), (0, 0), (None, 100)])', ''], [90, '+', 'def test_fetchmany_respects_size(c, size, want):', ''], [91, '+', '    assert len(c.fetchmany(size)) == want', '']];
+    var mk = function (L) { return L.map(function (d) { var add = d[1] === '+', del = d[1] === '−'; return { n: d[0], m: d[1], t: d[2], hasX: !!d[3], x: d[3], bg: add ? 'background:#F1F1EE;box-shadow:inset 2px 0 0 #141414;' : (del ? 'background:#FAFAF8;' : ''), cs: del ? 'color:#8A8A85;text-decoration:line-through;' : (add ? 'color:#141414;font-weight:500;' : 'color:#3D3D3A;') }; }); };
+    var rLines = [[141, ' ', '  let mut rows = Vec::new();', ''], [142, '−', '  let n = self.arraysize;', ''], [142, '+', '  let n = size.unwrap_or(self.arraysize);', '1'], [143, '+', '  if n == 0 { return Ok(rows); }', '2'], [144, ' ', '  for _ in 0..n {', ''], [145, ' ', '    match self.inner.next_row()? {', '']];
+    var reviewFiles = [
+      { ext: 'rs', f: 'cursor.rs', layer: 'Rust wrapper', stat: '+2 −1', s: 'left:24px;', lines: mk(rLines), ex: [{ n: '1', t: 'Read size; fall back to arraysize when it is None.' }, { n: '2', t: 'size=0 returns an empty list, like sqlite3.' }] },
+      { ext: 'py', f: 'test_cursor.py', layer: 'Tests', stat: '+17', s: 'left:484px;', lines: mk(tLines), ex: [{ n: '3', t: 'One test, three cases: 2, 0 and None rows.' }] }
+    ];
+    var hand = [['1', 'Push the branch to your fork', 'git push -u origin fix-fetchmany-size'], ['2', 'Open the pull request', 'gh pr create --repo lumen-db/lumen --title "Python: respect size in Cursor.fetchmany()" --body "Fixes #431"']];
+    var handoff = hand.map(function (h, i) { var k = 'cp' + i; return { n: h[0], t: h[1], c: h[2], ct: st[k] ? 'Copied' : 'Copy', copy: function () { var o = {}; o[k] = true; self.setState(o); setTimeout(function () { var q = {}; q[k] = false; self.setState(q); }, 1600); } }; });
+
+    // ---- map world: one set of nodes for the minimap and the full map ----
+    var explored = !isRoot, gatheredQ = isTake || isWork, editing = isWork && !review && !handoffOn && screen !== 'busy' && T < 7.6 || screen === 'map' || screen === 'ask';
+    var here = isRoot ? 'lumen' : 'python';
+    var mk = function (t, s2, m) { return { t: t, s: s2 || 'background:#141414;color:#FFFFFF;', mk: !!m }; };
+    var pk = function (t) { return mk(t, 'border:1px solid #141414;color:#141414;background:#FFFFFF;', true); };
+    var nb = function (t) { return mk(t, 'background:#141414;color:#FFFFFF;'); };
+    var MN = [
+      { id: 'lumen', t: 'lumen', x: 24, y: 24, w: 180, meta: explored ? '7 areas · 1 explored' : '7 areas · none explored yet', lvl: 0 },
+      { id: 'node', t: 'Node bindings', p: 'lumen', x: 24, y: 160, w: 180, fog: true, meta: '19 files', badges: pack && showPins ? [pk('1')] : [] },
+      { id: 'go', t: 'Go bindings', p: 'lumen', x: 24, y: 290, w: 180, fog: true, meta: '14 files' },
+      { id: 'python', t: 'Python bindings', p: 'lumen', x: 236, y: 84, w: 204, fog: !explored, meta: '23 files · ' + (explored ? 'explored' : 'not explored'),
+        sev: editing ? '' : 'gray', sig: editing ? 'Claude Code editing cursor.rs · step 4 of 7' : 'cursor.rs changed on main yesterday', edit: editing,
+        badges: hasTask ? [pk('#431')] : (pack && showPins ? [pk('6')] : []) },
+      { id: 'query', t: 'Query layer', p: 'lumen', x: 690, y: 84, w: 184, fog: true, meta: gatheredQ ? '58 files · 1 mapped by Gather' : '58 files', sev: 'gray', sig: '3 files changed since Tue' },
+      { id: 'storage', t: 'Storage engine', p: 'lumen', x: 690, y: 330, w: 184, fog: true, meta: '71 files' },
+      { id: 'docs', t: 'Docs', p: 'lumen', x: 440, y: 492, w: 184, fog: true, meta: '40 pages', badges: pack && showPins ? [pk('4')] : [] },
+      { id: 'tooling', t: 'Tooling and CI', p: 'lumen', x: 690, y: 492, w: 184, fog: true, meta: '12 files', sev: 'gray', sig: 'CI config changed' }
+    ];
+    if (explored) MN.push(
+      { id: 'api', t: 'Python API', p: 'python', x: 252, y: 222, w: 182, meta: '__init__.py, cursor.pyi', badges: hasTask ? [nb('1')] : (showPins ? [pk('#440')] : []), part: true },
+      { id: 'wrapper', t: 'Rust wrapper', p: 'python', x: 452, y: 222, w: 190, meta: 'cursor.rs, connection.rs', edit: editing, sig: editing ? 'cursor.rs · +2 −1 so far' : '', badges: hasTask ? [nb('2')] : (showPins ? [pk('#431'), pk('#436')] : []), part: true },
+      { id: 'tests', t: 'Tests', p: 'python', x: 252, y: 340, w: 182, meta: 'test_cursor.py', sev: isWork && T >= 0.8 && T < 7.6 ? 'red' : '', sig: isWork && T >= 0.8 && T < 7.6 ? 'new test failing, as planned' : (isWork && T >= 7.6 ? '✓ new test passing' : ''), badges: hasTask ? [nb('4')] : (showPins ? [pk('#444')] : []), part: true },
+      { id: 'build', t: 'Build', p: 'python', x: 452, y: 340, w: 190, meta: 'pyproject.toml', part: true });
+    if (gatheredQ) MN.push({ id: 'exec', t: 'Executor', p: 'query', x: 706, y: 212, w: 168, fog: true, meta: 'executor.rs · mapped lightly', badges: [nb('3')], part: true });
+    var fp = st.fmPos || {};
+    MN.forEach(function (n) { var q = fp[n.id]; if (q) { n.x = q[0]; n.y = q[1]; } n.h = (n.sig ? 74 : 56); n.cx = n.x + n.w / 2; n.cy = n.y + n.h / 2; });
+    var byId = {}; MN.forEach(function (n) { byId[n.id] = n; });
+    // lens emphasis on map nodes
+    var lensMap = { python: { alive: 0.45, help: 'best', changed: 1 }, node: { alive: 0.12, help: 'no', changed: 0 }, go: { alive: 0.07, help: 'no', changed: 0 }, query: { alive: 0.85, help: 'no', changed: 1 }, storage: { alive: 1, help: 'no', changed: 0 }, docs: { alive: 0.35, help: 'second', changed: 0 }, tooling: { alive: 0.4, help: 'no', changed: 1 } };
+    var emph = function (n) {
+      var L = lensMap[n.id] || lensMap[n.p] || null; if (!L || n.id === 'lumen') return 1;
+      if (lens === 'help') return L.help === 'no' ? 0.35 : 1;
+      if (lens === 'changed') return L.changed ? 1 : 0.35;
+      if (lens === 'alive') return 0.45 + L.alive * 0.55;
+      return 1;
+    };
+    var fmNodes = MN.map(function (n) {
+      var isHere = n.id === here;
+      var border = isHere ? '2px solid #141414' : (n.edit || n.sev ? '1.5px solid #141414' : (n.fog ? '1px solid #C4C4BF' : '1.5px solid #BDBDB8'));
+      return { t: n.t, meta: n.meta, fog: !!n.fog, sig: n.sig || '', hasSig: !!n.sig, edit: !!n.edit, badges: n.badges || [],
+        g: n.sev ? self.glyph(n.sev, 8) : 'display:none;', ts: n.fog && !n.sig ? 'color:#5C5C5C;' : '',
+        aria: n.t + (isHere ? ' (you are here)' : '') + (n.sig ? ': ' + n.sig : ''),
+        s: 'left:' + n.x + 'px;top:' + n.y + 'px;width:' + n.w + 'px;border:' + border + ';opacity:' + emph(n) + ';' + (isHere ? 'box-shadow:0 0 0 5px rgba(20,20,20,0.08);' : 'box-shadow:0 1px 2px rgba(20,20,20,0.05);'),
+        down: function (e) { if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId); self.fd = { id: n.id, ox: e.clientX, oy: e.clientY, sx: n.x, sy: n.y }; },
+        move: function (e) { var d = self.fd; if (!d || d.id !== n.id) return; var o = Object.assign({}, self.state.fmPos || {}); o[n.id] = [Math.round((d.sx + e.clientX - d.ox) / 10) * 10, Math.round((d.sy + e.clientY - d.oy) / 10) * 10]; self.setState({ fmPos: o }); },
+        up: function () { self.fd = null; } };
+    });
+    var fmLinks = MN.filter(function (n) { return n.p === 'query' && byId[n.p]; }).map(function (n) {
+      var a = byId[n.p], x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = n.cx, y2 = n.y;
+      if (n.p === 'lumen') { x1 = a.x + a.w; y1 = a.cy; x2 = n.x; y2 = n.cy; return { d: 'M' + x1 + ' ' + y1 + ' C ' + (x1 + 40) + ' ' + y1 + ', ' + (x2 - 40) + ' ' + y2 + ', ' + x2 + ' ' + y2, c: n.id === here ? '#141414' : '#D4D4D0' }; }
+      return { d: 'M' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + (y1 + 24) + ', ' + x2 + ' ' + (y2 - 24) + ', ' + x2 + ' ' + y2, c: '#8A8A85' };
+    });
+    var fmClusters = explored ? [{ t: 'Python bindings', sub: '4 parts · explored', s: 'left:236px;top:202px;width:420px;height:224px;' }] : [];
+    // minimap: same world, scaled, centred on where you are
+    // centre on where you are; at the root, "where you are" is the whole space, so centre on its contents
+    var Z = isRoot ? 0.3 : 0.5, VW = 300, VH = 170, hn = byId[here];
+    // centre on where you are: your node together with what is inside it (at the root, the whole space)
+    var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    MN.forEach(function (n) { if (isRoot || n.id === here || n.p === here) { x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x + n.w); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y + n.h); } });
+    var cX = (x0 + x1) / 2, cY = (y0 + y1) / 2;
+    var pan = st.mmPan || [0, 0];
+    var ox = VW / 2 - cX * Z + pan[0], oy = VH / 2 - cY * Z + pan[1];
+    var mmPills = MN.map(function (n) {
+      var isHere = n.id === here, b = null, bEdit = false;
+      if (n.edit) { b = 'edit'; bEdit = true; } else if (n.badges && n.badges.length) b = n.badges[0];
+      return { t: n.t, fog: !!n.fog, hasG: !!n.sev, g: n.sev ? self.glyph(n.sev, 6) : '', ts: n.fog ? 'color:#6B6B67;' : '',
+        hasB: !!b, bEdit: bEdit, bMk: !!(b && b.mk), b: bEdit ? 'edit' : (b ? b.t : ''), bs: bEdit ? 'background:#141414;color:#FFFFFF;' : (b ? b.s : ''),
+        aria: 'Go to ' + n.t + (isHere ? ' (you are here)' : ''),
+        go: function (e) { if (self.mmMoved) return; if (n.id === 'lumen') self.setState({ screen: 'root', mmPan: [0, 0] }); else if (n.id === 'python' || n.part) self.setState({ screen: hasTask ? (st.screen || screen) : 'layer', mmPan: [0, 0] }); },
+        s: 'left:' + (n.x * Z + ox) + 'px;top:' + (n.y * Z + oy) + 'px;max-width:' + Math.round(n.w * Z + (isRoot ? 30 : 64)) + 'px;border:' + (isHere ? '1.5px solid #141414;box-shadow:0 0 0 3px rgba(20,20,20,0.10);' : (n.edit || n.sev ? '1px solid #141414;' : '1px solid #D4D4D0;')) + 'opacity:' + emph(n) + ';' };
+    });
+    var mmLinks = MN.filter(function (n) { return n.p === 'query' && byId[n.p]; }).map(function (n) {
+      var a = byId[n.p]; var x1 = (a.x + a.w * 0.5) * Z + ox, y1 = (a.y + a.h) * Z + oy, x2 = (n.x + n.w * 0.3) * Z + ox, y2 = n.y * Z + oy;
+      return { d: 'M' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + ((y1 + y2) / 2) + ', ' + x2 + ' ' + ((y1 + y2) / 2) + ', ' + x2 + ' ' + y2 };
+    });
+    var mmClusters = explored ? [{ s: 'left:' + (236 * Z + ox) + 'px;top:' + (202 * Z + oy) + 'px;width:' + (420 * Z) + 'px;height:' + (224 * Z) + 'px;' }] : [];
+    // the minimap's view, drawn on the full map
+    var fmView = 'left:' + ((-ox) / Z) + 'px;top:' + ((-oy) / Z) + 'px;width:' + (VW / Z) + 'px;height:' + (VH / Z) + 'px;';
+    var lensName = { fits: 'How it fits together', alive: 'Where it’s alive', changed: 'Changed since last visit', help: '◆ Where I can help' }[lens];
+
+    var agentT = noAgent ? 'No agent connected' : isRoot ? 'Claude Code connected · idle' : isLayer ? 'Claude Code connected · idle' : asking ? 'Claude Code · waiting for you' : review ? 'Claude Code · done · waiting for your review' : handoffOn ? 'Claude Code · committed · idle' : screen === 'map' ? 'Claude Code · step 4 of 7 · fixing fetchmany' : screen === 'busy' ? 'Claude Code · step 5 of 7 · running the suite' : (isTake ? (st.planOk ? 'Claude Code · plan approved · starting' : 'Claude Code · waiting for plan approval') : (T >= 7.6 ? 'Claude Code · step 5 of 7 · running the suite' : (T >= 6.2 ? 'Claude Code · step 4 done · re-running the test' : 'Claude Code · step 4 of 7 · fixing fetchmany')));
+    var busy = !noAgent && ((isWork && !review && !handoffOn && !asking) || (isTake && st.planOk));
+    var waitYou = !noAgent && (asking || review || (isTake && !st.planOk));
+    return {
+      rootW: 'width:' + W + 'px;', crumbs: crumbs, summary: summary, hasTask: !isRoot && !isLayer,
+      agentT: agentT, agentS: busy ? 'background:#141414;color:#FFFFFF;' : 'border:1px solid #DCDCD8;color:#3D3D3A;',
+      agentG: busy ? 'width:7px;height:7px;border-radius:50%;background:#FFFFFF;animation:mPulse 1.2s ease-in-out infinite;' : (waitYou ? 'width:8px;height:8px;border-radius:50%;border:2px solid #2F6BEA;box-sizing:border-box;' : (noAgent ? 'width:8px;height:8px;border-radius:50%;border:1.5px solid #8A8A85;box-sizing:border-box;' : 'width:7px;height:7px;border-radius:50%;background:#141414;')),
+      dotsS: focusSection || mapFull ? 'opacity:0.35;' : 'opacity:1;', layerS: focusSection ? 'opacity:0.14;pointer-events:none;' : (mapFull ? 'opacity:0.3;' : 'opacity:1;'),
+      sections: sections, objs: objs, flows: flows, flowLabels: flowLabels, flowS: '', diff: diff,
+      showGather: gatherOpen, gathered: gathered, closeGather: function () { self.setState({ gClosed: true }); },
+      lensBarS: focusSection ? 'opacity:0.3;pointer-events:none;' : '',
+      lenses: [['fits', 'How it fits together'], ['alive', 'Where it’s alive'], ['changed', 'Changed since last visit']].concat(pack ? [['help', 'Where I can help']] : []).map(function (l) {
+        var on = l[0] === lens; return { t: l[1], sep: l[0] === 'help', title: l[0] === 'help' ? 'From the Contribute pack' : 'Base lens', on: on ? 'true' : 'false', s: on ? 'background:#141414;color:#FFFFFF;' : 'background:transparent;color:#3D3D3A;', go: function () { self.setState({ lens: l[0] }); } };
+      }),
+      leftRail: leftRail, showRight: true, rightRail: rightRail,
+      gfAct: function () { if (fly === 'addpack') self.setState({ pack: true, fly: 'pack' }); else if (fly === 'pack') self.setState({ pack: false, fly: 'addpack', lens: lens === 'help' ? 'fits' : lens }); },
+      flyPlan: fly === 'plan', flyExpl: fly === 'expl', closeFly: function () { self.setState({ fly: null }); },
+      plan: plan, planAsk: isTake && !st.planOk, planOk: isTake && !!st.planOk, approvePlan: function () { self.setState({ planOk: true }); },
+      expl: expl, explWait: isWork && T < 8.2,
+      mmHere: isRoot ? 'lumen' : 'Python bindings', mmPills: mmPills, mmLinks: mmLinks, mmClusters: mmClusters, mmPanned: !!(st.mmPan && (st.mmPan[0] || st.mmPan[1])), mmBg: 'background-position:' + (ox % 11) + 'px ' + (oy % 11) + 'px;',
+      mmRecenter: function () { self.setState({ mmPan: [0, 0] }); },
+      mmDown: function (e) { self.mm = { ox: e.clientX, oy: e.clientY, s: (self.state.mmPan || [0, 0]).slice() }; self.mmMoved = false; },
+      mmMove: function (e) { var d = self.mm; if (!d) return; var dx = e.clientX - d.ox, dy = e.clientY - d.oy; if (Math.abs(dx) + Math.abs(dy) > 3) self.mmMoved = true; if (self.mmMoved) self.setState({ mmPan: [d.s[0] + dx, d.s[1] + dy] }); },
+      mmUp: function () { self.mm = null; setTimeout(function () { self.mmMoved = false; }, 0); },
+      chatScope: isRoot ? 'lumen' : (isLayer ? 'Python bindings' : (isTake || review || handoffOn ? '#431' : '#431 · cursor.rs')), chatPh: isRoot ? 'Ask about lumen…' : (isLayer ? 'Ask about the Python bindings…' : 'Ask about #431…'),
+      hasAgent: !noAgent, noAgent: noAgent,
+      gfOn: !!gf, gf: gf || { groups: [] },
+      showPin: pinOpen && showPins, takeIssue: function () { self.setState({ screen: 'take', pinOpen: false, fly: 'plan' }); },
+      showReview: review, reviewFiles: reviewFiles, approveReview: function () { self.setState({ approved: true, fly: null }); },
+      showHandoff: handoffOn, handoff: handoff,
+      showAsk: asking, askDone: function () { self.setState({ askDone: true }); },
+      showMapFull: mapFull, fmNodes: fmNodes, fmLinks: fmLinks, fmClusters: fmClusters, fmView: fmView, fmLensT: 'lens: ' + lensName + ' · same moment as the minimap', openMap: function () { self.setState({ mapFull: true, mapFullNow: true }); }, closeMap: function () { self.setState({ mapFull: false, mapFullNow: false }); },
+      showReplay: screen === 'working', replay: function () { self.play(); }
+    };
+  }
+}
+</script>
+</body>
+</html>
