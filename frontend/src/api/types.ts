@@ -299,3 +299,178 @@ export interface DeleteRequest {
   reason: MarkedValue
   created_event: number
 }
+
+// ---------- G3.5: layers, the canvas as stored intent, blocks ----------
+
+/** A cell as the layer read models give it: its value and where it came from. */
+export interface MarkedCell {
+  value: unknown
+  mark: string
+  source?: string
+}
+export type Fields = Record<string, MarkedCell>
+
+/** The four signals: red failing, amber watch, blue needs you, gray changed. */
+export type Tone = 'fail' | 'needs' | 'watch' | 'changed'
+
+export interface ObjSignal {
+  tone: Tone
+  label: string
+  tainted: boolean
+}
+
+export interface ObjTag {
+  widget: number
+  record: number
+  tag: string
+  tainted: boolean
+}
+
+export interface CanvasObject {
+  id: number
+  /** The block that draws it (docs/design/blocks.md). */
+  block: string
+  target: { type: 'node' | 'record'; id: number } | null
+  made_by: string | null
+  tags: ObjTag[]
+  /** Added by Claude Code since you last looked. */
+  fresh: { time: number; event: number } | null
+  fields: Fields
+  shape?: string
+  node?: { id: number; title: string; kind: string; explored: string }
+  signal: ObjSignal | null
+}
+
+export interface CanvasSection {
+  id: number
+  title: string
+  sub: string | null
+  width: number
+  columns: number
+  after: number | null
+  /** Where you moved it, and the size you gave it (null: laid out). */
+  x: number | null
+  y: number | null
+  w: number | null
+  h: number | null
+  temporary: boolean
+  widget: number | null
+  fog: boolean
+  signal: ObjSignal | null
+  objects: CanvasObject[]
+}
+
+export interface Badge {
+  label: string
+  tone: string
+  tainted?: boolean
+  widget?: number
+  node?: number
+}
+
+export interface CanvasNodeCard {
+  id: number
+  title: string
+  kind: string
+  explored: string
+  count: number | null
+  count_unit: string | null
+  contents: string[]
+  signal: Tone | null
+  badges: Badge[]
+  touches: number[]
+  placed: boolean
+}
+
+export interface Landing {
+  title: string
+  path: string[]
+  purpose: MarkedCell | null
+  core_idea: MarkedCell | null
+  how_used: MarkedCell | null
+  index: { section: number; title: string; count: number }[]
+  parts: { id: number; title: string }[]
+  cta: { kind: 'read' | 'ask'; text: string } | null
+  empty: boolean
+}
+
+export interface LayerNode {
+  id: number
+  title: string
+  kind: string
+  explored: string
+}
+
+export interface LayerCanvas {
+  node: LayerNode
+  landing: Landing
+  sections: CanvasSection[]
+  nodes: CanvasNodeCard[]
+  focus: number | null
+  seen: number
+  now: number
+}
+
+export interface LayerCard {
+  id: number
+  title: string
+  kind: string
+  explored: string
+  short: string
+  summary: MarkedCell | null
+  count: number | null
+  count_unit: string | null
+  signal: Severity | null
+  signals: number
+  badges: Badge[]
+  inside: { count: number; label: string | null }
+  contents?: string[]
+}
+
+export interface LayerEdge {
+  from: number
+  to: number
+  kind: string
+  style: string
+  label: string | null
+  tainted: boolean
+}
+
+export interface LayerStub {
+  side: 'in' | 'out'
+  node: number | null
+  record: number | null
+  title: string | null
+  kind: string | null
+  label: string | null
+}
+
+export interface LayerView {
+  node: LayerCard
+  trail: { id: number; title: string; kind: string }[]
+  depth: number
+  children: LayerCard[]
+  edges: LayerEdge[]
+  stubs: LayerStub[]
+  now: number
+}
+
+export interface RailWidget {
+  id: number
+  title: string
+  icon: string
+  badge: { type: 'count'; n: number } | { type: 'steps'; done: number; total: number } | null
+}
+
+export interface Rails {
+  left: { kind: string; widgets: { block: string; title: string; icon: string }[] }[]
+  right: RailWidget[]
+  agent: Presence
+}
+
+export interface TreeNode {
+  id: number
+  title: string
+  kind?: string
+  children?: TreeNode[]
+}

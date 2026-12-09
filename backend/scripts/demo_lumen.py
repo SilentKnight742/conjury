@@ -100,6 +100,7 @@ class Run:
         self.client: Client | None = None
         self.n: dict[str, int] = {"lumen": self.space}
         self.r: dict[str, int] = {}
+        self.profiles: dict[str, int] = {}
 
     # ---------- helpers ----------
 
@@ -130,8 +131,15 @@ class Run:
         return rid
 
     async def profile(self, node: str, source: str, **cells):
+        """A node's profile: made once, then its cells are set."""
         cells.setdefault("as_of", AS_OF)
-        await self.record(node, "code.profile", cells, source)
+        if node not in self.profiles:
+            self.profiles[node] = await self.record(node, "code.profile", cells, source)
+            return
+        for slot, value in cells.items():
+            await self.call(
+                "set_cell", record=self.profiles[node], slot=slot, value=value, source=source
+            )
 
     async def change(self, node: str, when: str, what: str, who: str, kind="commit", sha=None):
         cells = {"when": when, "what": what, "who": who, "kind": kind, "as_of": AS_OF}
@@ -427,7 +435,7 @@ class Run:
                 {
                     "title": "At a glance",
                     "rows": "Language · Rust 1.78\nLicense · Apache-2.0\nStars · 4.1k\n"
-                    "Latest · v0.8.3\nContributors · 61\nBindings · Py · Node · Go",
+                    "Latest · v0.8.3\nContributors · 61\nBindings · Py, Node, Go",
                 },
                 f"{GH}/README.md",
             ),

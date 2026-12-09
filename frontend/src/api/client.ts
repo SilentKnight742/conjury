@@ -7,6 +7,9 @@ import { visitorToken } from '../lib/visitor'
 import { ApiError } from './errors'
 import type {
   Canvas,
+  LayerCanvas,
+  LayerView,
+  Rails,
   Connection,
   DeleteRequest,
   Gap,
@@ -110,6 +113,14 @@ export function makeClient(fetchImpl: Fetch = (...a) => fetch(...a), base = '') 
       post(`/api/outlines/${outline}/approve`, { removed, notes }),
     decline: (outline: number, note: string | null) =>
       post(`/api/outlines/${outline}/decline`, { note }),
+    // G3.5: layers, the canvas, the rails
+    layer: (node: number) => get<LayerView>(`/api/nodes/${node}/layer`),
+    layerCanvas: (node: number) => get<LayerCanvas>(`/api/nodes/${node}/layer/canvas`),
+    rails: (node: number) => get<Rails>(`/api/nodes/${node}/layer/widgets`),
+    enter: (node: number) => post<{ visit: number; first: boolean }>(`/api/nodes/${node}/enter`),
+    seen: (node: number) => post<{ node: number; seen: number }>(`/api/nodes/${node}/seen`),
+    moveSection: (section: number, change: { x: number; y: number } | { w: number; h: number } | { grow: true }) =>
+      request<{ event: EventRow }>('PATCH', `/api/sections/${section}`, change),
     messages: (node: number) => get<Message[]>(`/api/nodes/${node}/messages`),
     send: (node: number, text: string) => post(`/api/nodes/${node}/messages`, { text }),
   }

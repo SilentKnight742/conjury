@@ -671,6 +671,9 @@ def canvas(store: Store, actor: str, node_id: int) -> dict:
             data = _object(store, actor, tree, p)
             if data is None:
                 continue
+            if p["view"] == "map":
+                # The MAP shows its areas' signals on its cards, not as a ring.
+                data["signal"] = None
             target = {"type": p["target_type"], "id": p["target_id"]}
             tags = [
                 {
@@ -739,6 +742,9 @@ def canvas(store: Store, actor: str, node_id: int) -> dict:
                 "signal": card["signal"] and TONES[card["signal"]],
                 "badges": card["badges"],
                 "touches": [t for t in placed.get(k, []) if t in ids],
+                # Only cards the agent placed sit on the canvas; the landing
+                # card lists every part (and the root's MAP draws them all).
+                "placed": k in placed,
             }
         )
     count = _v(profile, "count")

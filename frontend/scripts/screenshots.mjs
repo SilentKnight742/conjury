@@ -1,16 +1,16 @@
-// G3 screenshots (not part of CI). Every screen shows real data: the scripted
-// lumen run (backend/scripts/demo_lumen.py) played through Conjury's real MCP
-// tools. It is a script, not a real agent.
+// G3.5a screenshots (not part of CI). Every screen shows real data: the
+// scripted lumen run (backend/scripts/demo_lumen.py) composing each space
+// from the blocks in docs/design/blocks.md through Conjury's real MCP
+// tools. It is a script, not a real agent. Each shot is named after the
+// design screen it reproduces (docs/design/screens.md).
 //
 //   cd backend && uv run python scripts/demo_lumen.py --db /tmp/demo.db \
-//     --stages brief,connected,questions,answered,outline,approved,building,pick,done,no_agent,disconnected \
-//     > /tmp/spaces.json
+//     --stages root,area,empty,contribute,wrapper,no_agent > /tmp/spaces.json
 //   CONJURY_DB=/tmp/demo.db CONJURY_AGENT_PRESENCE_S=86400 make dev-backend   # and: npm run dev
-//   node scripts/screenshots.mjs --spaces /tmp/spaces.json --out ../docs/screenshots/g3
+//   node scripts/screenshots.mjs --spaces /tmp/spaces.json --out ../docs/screenshots/g35a
 //
 // CONJURY_AGENT_PRESENCE_S keeps the scripted agent "connected" while the
-// shots are taken. Set CHROMIUM_PATH to use a system Chromium. Connection
-// tokens are masked before any shot.
+// shots are taken. Set CHROMIUM_PATH to use a system Chromium.
 import { chromium } from '@playwright/test'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -19,12 +19,12 @@ import { parseArgs } from 'node:util'
 const { values: a } = parseArgs({
   options: {
     base: { type: 'string', default: 'http://localhost:5173' },
-    out: { type: 'string', default: '../docs/screenshots/g3' },
+    out: { type: 'string', default: '../docs/screenshots/g35a' },
     spaces: { type: 'string' },
     only: { type: 'string' },
   },
 })
-const run = JSON.parse(readFileSync(a.spaces, 'utf8'))
+const run = JSON.parse(readFileSync(a.spaces, 'utf8').trim().split('\n').pop())
 const S = run.spaces
 mkdirSync(a.out, { recursive: true })
 
@@ -39,138 +39,62 @@ await ctx.addInitScript((visitor) => {
 }, run.visitor)
 const page = await ctx.newPage()
 
-const maskTokens = () =>
-  page.evaluate(() => {
-    for (const el of document.querySelectorAll('.copy-field'))
-      el.textContent = el.textContent.replace(/cj_[A-Za-z0-9_-]+/g, 'cj_••••••••••••')
-  })
+const want = (name) => !a.only || a.only.split(',').some((o) => name.includes(o))
 const shot = async (name) => {
-  if (a.only && !a.only.split(',').includes(name)) return
-  await page.waitForTimeout(900) // let transitions and the stream settle
-  await maskTokens()
+  await page.waitForTimeout(700) // let swaps, measurements and the stream settle
   const file = join(a.out, `${name}.png`)
   await page.screenshot({ path: file })
   console.log(file)
 }
 const go = async (path) => {
   await page.goto(a.base + path)
-  await page.waitForSelector('.topbar')
-  await page.waitForTimeout(600)
+  await page.waitForSelector('.cj-landing')
+  await page.waitForTimeout(500)
 }
-const card = (title) => page.locator('.node-card', { hasText: title }).locator('.compact')
-const nodeId = async (space, title) => {
+const ids = async (space, node = space) => {
   const res = await page.evaluate(
-    async ([s, v]) => (await fetch(`/api/nodes/${s}/canvas`, { headers: { 'X-Conjury-Visitor': v } })).json(),
-    [space, run.visitor],
+    async ([n, v]) => (await fetch(`/api/nodes/${n}/layer`, { headers: { 'X-Conjury-Visitor': v } })).json(),
+    [node, run.visitor],
   )
-  return res.children.find((c) => c.title === title).id
+  return Object.fromEntries(res.children.map((c) => [c.title, c.id]))
 }
+const at = (space, node, q = '') => `/spaces/${space}${node && node !== space ? `/at/${node}` : ''}${q}`
 
-// 01 new space
-await go('/new')
-await page.locator('textarea').fill(
-  'I want to make my first contribution to lumen. I know Python well and a bit of Rust. Find me something I can finish in a weekend, ideally in the Python bindings or the docs, and help me understand the code around it.',
-)
-await page.locator('.field input').fill('github.com/lumen-db/lumen')
-await shot('01-new-space')
-await go(`/spaces/${S.brief}`)
-await page.getByRole('button', { name: 'New connection' }).click()
-await page.waitForSelector('.copy-field')
-await shot('01-connect-token')
-await go(`/spaces/${S.connected}`)
-await shot('01-new-space-connected')
+await page.goto(a.base + '/')
+const areas = await ids(S.area)
+const py = areas['Python bindings']
+const goBind = areas['Go bindings']
+const emptyPy = (await ids(S.empty))['Python bindings']
+const examples = (await ids(S.empty, emptyPy)).Examples
+const noAgentPy = (await ids(S.no_agent))['Python bindings']
 
-// 02 questions
-await go(`/spaces/${S.questions}`)
-await page.getByRole('radio', { name: 'Yes' }).click()
-await shot('02-questions')
-await go(`/spaces/${S.answered}`)
-await shot('02-questions-answered')
-
-// 03 outline
-await go(`/spaces/${S.outline}`)
-await shot('03-outline')
-const row = (title) => page.locator('.outline-row').filter({ has: page.locator('.outline-title', { hasText: new RegExp(`^${title}`) }) })
-await row('Candidate issues').getByRole('button', { name: 'Remove' }).click()
-await row('Python bindings').getByRole('button', { name: 'Add a note' }).click()
-await page.getByLabel('Note on Python bindings').fill('Also point me to the docs pages about cursors')
-await page.getByLabel('Note on Python bindings').press('Enter')
-await shot('03-outline-edited')
-await go(`/spaces/${S.approved}`)
-await shot('03-outline-approved')
-
-// 04 live build
-await go(`/spaces/${S.building}`)
-await shot('04-build-early')
-await go(`/spaces/${S.pick}`)
-await shot('04-build-pick')
-await go(`/spaces/${S.done}`)
-await page.getByRole('button', { name: /Open Activity/ }).click()
-await shot('04-build-done')
-await page.getByRole('button', { name: 'Minimise Activity' }).click()
-
-// 05 root, 06 preview
-await go(`/spaces/${S.done}`)
-await shot('05-root')
-await card('My issue').click()
-await shot('06-preview')
-await page.keyboard.press('Escape')
-await page.waitForTimeout(500)
-await card('Getting started').click()
-await shot('06-preview-getting-started')
-await go(`/spaces/${S.no_agent}`)
-await card('My issue').click()
-await shot('06-preview-no-agent')
-
-// 07 inside My issue, and a record window
-const mine = await nodeId(S.done, 'My issue')
-await go(`/spaces/${S.done}/nodes/${mine}`)
-await page.waitForSelector('.widget')
-await shot('07-inside-my-issue')
-await page.locator('.row', { hasText: 'bindings/python/src/cursor.rs' }).click()
-await page.waitForSelector('.excerpt')
-await shot('07-record-cursor-rs')
-
-// 08 working on it: plan ticks by you and Claude Code, and Activity in My issue
-const working = await nodeId(S.working, 'My issue')
-await go(`/spaces/${S.working}/nodes/${working}`)
-await page.getByRole('button', { name: /Open Activity/ }).click()
-await shot('08-working')
-
-// 09 asking for more: an outline addition in the root chat
-await go(`/spaces/${S.more}`)
-await shot('09-ask-for-more')
-await go(`/spaces/${S.more_approved}`)
-await page.getByRole('button', { name: 'Open Chat' }).click()
-await shot('09-ask-for-more-approved')
-
-// 10 developer screens and states
-await go(`/spaces/${S.working}/dev/gaps`)
-await shot('10a-gaps')
-await page.locator('.dev-table tbody tr').nth(2).click()
-await shot('10a-gaps-open')
-await go(`/spaces/${S.refused}/dev/events`)
-await shot('10b-events')
-await page.getByLabel('Only refused').check()
-await page.locator('.dev-table tbody tr.is-refused').first().click()
-await shot('10b-events-open')
-await go(`/spaces/${S.no_agent}`)
-await shot('10c-no-agent')
-await go(`/spaces/${S.disconnected}`)
-await shot('10d-disconnected')
-await go(`/spaces/${S.refused}`)
-await shot('10e-write-refused')
-const empty = await nodeId(S.more_approved, 'Node bindings')
-await go(`/spaces/${S.more_approved}/nodes/${empty}`)
-await shot('10f-empty-node')
-
-// Undesigned screens (docs/design/undesigned.md)
-await go('/')
-await shot('u-home')
-await go(`/spaces/${S.working}`)
-await shot('u-delete-request')
-const cand = await nodeId(S.working, 'Candidate issues')
-await go(`/spaces/${S.working}/nodes/${cand}`)
-await shot('u-table-view')
+const shots = [
+  ['36-nav-N1Root', at(S.area, S.area)],
+  ['37-nav-N1RootFar', at(S.area, S.area, '?cam=far')],
+  ['38-nav-N2Py', at(S.area, py)],
+  ['39-nav-N2PyMid', at(S.area, py, '?cam=mid')],
+  ['40-nav-N2PyFar', at(S.area, py, '?cam=far')],
+  ['41-nav-N3MmWhole', at(S.area, py, '?cam=mid'), 1],
+  ['42-nav-N3MmHalf', at(S.area, py, '?cam=mid'), 2],
+  ['43-nav-N3MmNear', at(S.area, py, '?cam=mid'), 3.5],
+  ['44-nav-N4MapCanvas', at(S.area, py, '?map=canvas')],
+  ['45-nav-N5MapMap', at(S.area, py, '?map=map')],
+  ['46-nav-N5RootMap', at(S.area, S.area, '?map=map')],
+  ['30-task-S1NoAgent', at(S.no_agent, noAgentPy)],
+  ['33-task-S4Empty', at(S.empty, examples)],
+  ['34-task-S5Fog', at(S.area, goBind)],
+]
+for (const [name, path, mm] of shots) {
+  if (!want(name)) continue
+  await go(path)
+  if (mm && mm > 1) {
+    // The minimap's own zoom: scroll over its middle.
+    const box = await page.locator('.cj-minimap-svg').boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    const steps = Math.round(Math.log(mm) / 0.2)
+    for (let i = 0; i < steps; i++) await page.mouse.wheel(0, -100)
+  }
+  await shot(name)
+}
 
 await browser.close()

@@ -1,19 +1,18 @@
 /**
- * What floats over a space's canvas besides Activity: the root chat (with an
- * outline addition to approve), the delete requests waiting for you, and
- * the toasts for a refused write and for an agent that dropped mid-build.
+ * What floats over a space's canvas: the delete requests waiting for you,
+ * and the toasts for a refused write and for an agent that dropped
+ * mid-build. (Carried over from G3; the info cards of the live line
+ * replace the toasts at checkpoint 2.)
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { describeError } from '../api/errors'
-import type { EventRow, Outline, SpaceStatus } from '../api/types'
-import { Chat } from '../chat/Chat'
+import type { EventRow, SpaceStatus } from '../api/types'
 import { useLive } from '../live/context'
 import { fromLine } from '../lib/format'
-import { FloatingWindow } from '../shell/FloatingWindow'
-import { ChatIcon, Check, MarkTag } from '../ui/bits'
+import { MarkTag } from '../ui/bits'
 import { SafeText } from '../ui/SafeText'
 
 function seenKey(space: number) {
@@ -145,83 +144,5 @@ export function DeleteRequests({ space }: { space: number }) {
       </ul>
       {(confirm.error || decline.error) && <p className="error-line" role="alert">{describeError(confirm.error ?? decline.error)}</p>}
     </section>
-  )
-}
-
-/** 09: an outline addition proposed in the root chat. */
-function Addition({ space, outline, nodes }: { space: number; outline: Outline; nodes: number }) {
-  const qc = useQueryClient()
-  const refresh = () => qc.invalidateQueries({ predicate: (q) => q.queryKey[1] === space })
-  const approve = useMutation({ mutationFn: () => api.approve(outline.id, [], {}), onSettled: refresh })
-  const decline = useMutation({ mutationFn: () => api.decline(outline.id, null), onSettled: refresh })
-  const items = outline.items.filter((i) => i.status !== 'removed')
-  const approved = outline.status === 'approved'
-  return (
-    <div className="addition">
-      <div className="addition-head">
-        <strong>Outline addition</strong>
-        <span className="muted">· +{items.length} node{items.length === 1 ? '' : 's'} · nothing removed or changed</span>
-      </div>
-      <div className="addition-body">
-        {items.map((i) => (
-          <div key={i.id} className="addition-row">
-            <span className="outline-mark is-deferred" aria-hidden="true" />
-            <span className="outline-text">
-              <span className="outline-title">+ {i.title}</span>
-              <span className="why">
-                <span className="faint">Why: </span>
-                <SafeText text={i.reason} />
-              </span>
-              <span className="contents">{[i.contents, fromLine(i.sources)].filter(Boolean).join(' · ')}</span>
-            </span>
-          </div>
-        ))}
-        <span className="muted small">The {nodes} nodes you have stay as they are.</span>
-      </div>
-      {approved ? (
-        <div className="addition-ok" role="status">
-          <Check /> Added. Claude Code may write {items.map((i) => i.title).join(', ')}, nothing else new.
-        </div>
-      ) : (
-        <div className="addition-foot">
-          <button type="button" className="btn btn-primary" onClick={() => approve.mutate()} disabled={approve.isPending}>
-            Approve and add {items.length} node{items.length === 1 ? '' : 's'}
-          </button>
-          <button type="button" className="btn" onClick={() => decline.mutate()} disabled={decline.isPending}>
-            Not now
-          </button>
-          <span className="muted small push">0 writes so far</span>
-        </div>
-      )}
-      {(approve.error || decline.error) && <p className="error-line" role="alert">{describeError(approve.error ?? decline.error)}</p>}
-    </div>
-  )
-}
-
-/** The root chat: the agent here sees the whole space. */
-export function RootChat({ space, status, nodes }: { space: number; status: SpaceStatus; nodes: number }) {
-  const outlines = useQuery({ queryKey: ['outlines', space], queryFn: () => api.outlines(space) })
-  const messages = useQuery({ queryKey: ['messages', space, space], queryFn: () => api.messages(space) })
-  const additions = (outlines.data ?? []).filter((o) => o.kind === 'addition')
-  const last = additions[additions.length - 1]
-  const show = last && (last.status === 'proposed' || last.status === 'approved') ? last : null
-  return (
-    <FloatingWindow
-      storeKey={`conjury.win.chat.root.${space}`}
-      title="Chat"
-      icon={<ChatIcon />}
-      meta={<span className="faint">· {status.space.title} · the agent here sees the whole space</span>}
-      pill={`${status.space.title} · ${messages.data?.length ?? 0} messages`}
-      width={show ? 720 : 440}
-      height={show ? 420 : 520}
-      at={{ left: show ? 700 : 40, bottom: 20 }}
-      minimised={!show || show.status !== 'proposed'}
-      reveal={show?.status === 'proposed' ? `addition:${show.id}` : undefined}
-    >
-      <div className={`root-chat${show ? ' has-addition' : ''}`}>
-        <Chat space={space} node={space} title={status.space.title} connected={status.agent.connected} scope="the agent here sees the whole space" head={false} />
-        {show && <Addition space={space} outline={show} nodes={nodes} />}
-      </div>
-    </FloatingWindow>
   )
 }
