@@ -1,337 +1,345 @@
-# Conjury screens: specs
+# Conjury screens
 
-**The scenario:** the fictional repo `lumen-db/lumen`, an embedded SQL
-database in Rust with Python, Node and Go bindings. The person knows Python
-well and a bit of Rust. They start by looking around and later say "I want
-to contribute", which leads to issue #431 ("fetchmany ignores size").
+Every screen and state, in the order of the design canvas. Each entry names its
+PNG in `screens/` (2× pixels; the kit and the anatomy board are 1× because they are
+2960 px wide) and its source in `html/`. All frames are one component,
+`html/CjNav.dc.html`; each `*.dc.html` board only sets its props.
 
-**Files:**
-- Screens are 1440 × 900 (PNGs at 2× pixels), except 09d at 1280 × 900.
-- The source is `html/CjIDE.dc.html`, one component. Its props:
+## The component and its props
 
-| Prop | Values |
-|---|---|
-| `layer` | `root`, `area`, `file` |
-| `map` | `closed`, `full` |
-| `task` | `none`, `asked`, `taken`, `working`, `review`, `handoff` |
-| `fly` | `issues`, `plan`, `tests`, `expl`, `hist`, `fileview`, `guide` |
-| `pulse` | which node's pulse is open |
-| `issue` | `431` opens its popover |
-| `phase` | `play`, `0`, `3` |
-| `agent` | `on`, `off` |
-| `approval` | `yes` shows the approval card |
-| `width` | `1440`, `1280` |
+`CjNav` is the whole app at one moment. Props (all optional):
 
-- The `I*.dc.html` files are wrappers that set those props.
-- The kit is `html/CjKit.dc.html`.
+| Prop | Values | What it sets |
+|---|---|---|
+| `canvas` | `root`, `python`, `storage`, `go` (not read yet), `empty` | the layer you are at |
+| `cam` | `arrive`, `mid`, `far`, `work`, `ci`, `follow`, `task`, `tmp`, `wiss`, `wplaced`, `wci`, `rec`, `hist`, `goland`, `emptyland` … | where the camera starts |
+| `chat` | `idle`, `writing`, `thread`, `working`, `follow`, `followTo`, `followPaused`, `needs` | the chat’s mode |
+| `needsk` | `decide` (default), `review`, `outside` | which question the needs-you card asks |
+| `agent` | `on` (default), `none`, `lost`, `refused` | the agent’s connection |
+| `wdg` | `issues`, `issuesPlaced`, `ci`, `build`, `built`, `nope`, `testsRed`, `testsPass`, `expl`, `remove`, `takeIssues`, `diffRed`, `diffPass`, `diffSized`, `handoff` | which widget moment is shown |
+| `flow` | `1`–`14` | a step of the thread flow (with its Back / Next bar) |
+| `peek` | `cursor`, `test` | a card peeked in the centre |
+| `map` | `canvas`, `map` | the full map, open on a tab |
+| `write` | `at` | writing with chips and the @ list open |
+| `width`, `height` | px | frame size (default 1440 × 900) |
+| `lab` | `1` | shows the Motion lab panel |
 
-**Actors:** **CC** is Claude Code. **You** is the person.
+Everything is live: buttons work, Esc goes back, and the state you reach is the
+same state a prop would set.
 
-**Everywhere:**
-- **Keys:** Backspace goes up one layer, M toggles the full map, Escape
-  closes the full map, flyouts and the popover.
-- **Clicks:**
-  - Click Python bindings (on the map or minimap) to go in.
-  - At the area layer, click Rust wrapper on the map to open cursor.rs.
-  - Click any crumb to go out.
+## Widgets at work · tool, flyout, canvas, overlays
 
----
+### W1Issues
 
-## 1 · Root: `01-root.png`, `01b-root-map.png`
+`screens/01-widgets-W1Issues.png` · `html/W1Issues.dc.html` · props: `canvas="root" cam="wiss" wdg="issues"`
 
-**Depth trail:** `lumen` · depth 1. **Summary:** "An embedded SQL database in
-Rust, with Python, Node and Go bindings · the whole repo from above".
-**Pill:** "Claude Code connected · idle".
+1 · Issues, asked at the root: its flyout list, tags on files, counts on map nodes. Not placed yet
 
-**Canvas, the bird's-eye view:**
-- **What lumen is:** a paragraph, plus Rust, 214 files, 7 areas, v0.8.1, CI
-  passing, MIT.
-- **How a query travels:**
-  1. a program using lumen (dashed)
-  2. Bindings
-  3. Query layer
-  4. Storage engine
-  5. one file on disk (dashed)
-- **Build and run:**
-  - `cargo build --release`
-  - `maturin develop`
-  - `make test`
-  - `python examples/quickstart.py`
-- **Around the code:** Docs, Tooling and CI, Contributing.
+### W1Placed
 
-**Rails:**
-- Left: `REPO`, with Overview, Search, Navigator, Activity.
-- Right: `ASKED`, with only "+ Ask for a widget".
+`screens/02-widgets-W1Placed.png` · `html/W1Placed.dc.html` · props: `canvas="root" cam="wplaced" wdg="issuesPlaced"`
 
-**Chat placeholder:** "Ask about lumen… e.g. “I want to contribute”".
+1b · “Place on canvas”: the 6 issues become a lasting board in a section; the rail icon gets its placed mark
 
-**Minimap:**
-- The lumen frame with the 7 areas as minimal pills and their connections.
-- Python, Query and CI carry gray rings (changed).
-- Docs has no connection.
+### W2CI
 
-**Full map (01b), the lumen frame:**
+`screens/03-widgets-W2CI.png` · `html/W2CI.dc.html` · props: `canvas="root" cam="wci" wdg="ci"`
 
-| Card | Badges and notes |
-|---|---|
-| Python bindings | changed · cursor.rs |
-| Node bindings | — |
-| Go bindings | — |
-| Query layer | changed · 3 files since Tue |
-| Storage engine | — |
-| Docs | no connections |
-| Tooling and CI | changed · CI config, CI passing, "nothing inside to map · config files only" |
+2 · CI, asked at the root: one lasting object with the latest runs and the failing one, live. The icon opens the flyout; its footer jumps to the object
 
-Connections:
-- Python → Query `execute(sql)`
-- Node → Query `execute(sql)`
-- Go → Query `calls the C API`
-- Query → Storage `reads / writes pages`
-- Tooling → Query `builds and tests` (dashed)
+### W5Reply
 
-## 2 · “I want to contribute”: `02-ask-contribute.png`
+`screens/04-widgets-W5Reply.png` · `html/W5Reply.dc.html` · props: `canvas="python" cam="work" chat="thread" wdg="build"`
 
-The person typed "I want to contribute". The **chat thread** opens above the
-dock:
-- The message.
-- The agent's reply: "I added three widgets to the right rail. Issues shows
-  open issues next to the code they touch; Plan and Tests fill in once you
-  pick one."
-- A second reply: "For Python and a weekend, the best fits are in Python
-  bindings: 6 good first issues. Docs has 4…"
+5 · Asked in chat: “track open PRs that touch cursor.rs”. The reply, built from tested blocks; the icon pops onto the rail
 
-**Right rail:**
-- Issues (badge "new"), Plan and Tests appear under `ASKED`, each with a soft
-  ring.
-- The **Issues flyout** is open, by area:
-  - Python bindings 6 (best fit)
-  - Docs 4
-  - Node 1 (needs TypeScript)
-  - everywhere else 0
-- Its footer: "Added when you said “I want to contribute”".
+### W5Output
 
-**Elsewhere:**
-- **Pill:** "Claude Code · added 3 widgets".
-- **Full map:** Python bindings gains `6 issues · best fit`, Docs `4 issues`
-  and Node `1 issue`.
+`screens/05-widgets-W5Output.png` · `html/W5Output.dc.html` · props: `canvas="python" cam="work" wdg="built"`
 
-## 3 · Inside Python bindings: `03-area.png`, `03b-area-issues.png`
+5b · Its first output: the flyout with 2 open PRs, and a tag on cursor.rs
 
-**Depth trail:** `lumen › Python bindings` · depth 2. **Summary:** "PyO3
-wrapper that turns lumen’s Rust core into a Python package · 23 files, 4
-parts".
+### W5Nope
 
-**Canvas sections:**
+`screens/06-widgets-W5Nope.png` · `html/W5Nope.dc.html` · props: `canvas="python" cam="work" chat="thread" wdg="nope"`
 
-| Section | Contents |
-|---|---|
-| Python API | `__init__.py`, `cursor.pyi` |
-| Rust wrapper | `cursor.rs` (changed yesterday), `connection.rs` |
-| Tests | `test_cursor.py` |
-| Build | `pyproject.toml` |
-| Material | README excerpt (PEP 249), CONTRIBUTING excerpt |
+5c · No tested block for it: “Not possible yet”, with what it can do instead
 
-**Call path:**
-- a program using lumen → `__init__.py` → `cursor.pyi` → `cursor.rs`
-  (`PyO3`).
-- A dashed path `next_rows(n)` leads to the hatched Query layer stub.
+### W3Red
 
-**Rails:**
-- Left: `AREA` (Area guide, Call path), then `ANY` (Search, Navigator,
-  Activity).
+`screens/07-widgets-W3Red.png` · `html/W3Red.dc.html` · props: `canvas="python" cam="work" chat="working" wdg="testsRed"`
 
-**Minimap:**
-- The Python bindings frame with Python API, Rust wrapper, Tests and Build.
-- Connections `calls (PyO3)`, `uses` and `compiles (maturin)`.
-- A `Query →` stub on the right.
+3 · Plan and Tests during #431: the task adds two widgets (they show wherever the task is active). The new test fails: test_cursor.py gets a red ring
 
-**03b, with the Issues widget:**
-- **Issue tags** sit on the files:
+### W3Pass
 
-| Issue | File |
-|---|---|
-| #431 | `cursor.rs` |
-| #440 | `cursor.pyi` |
-| #436 | `connection.rs` |
-| #444 | `test_cursor.py` |
+`screens/08-widgets-W3Pass.png` · `html/W3Pass.dc.html` · props: `canvas="python" cam="work" chat="working" wdg="testsPass"`
 
-- **The #431 popover** is open:
-  - "good first issue · opened 5 d ago by @mira" and the title "fetchmany
-    ignores size".
-  - The problem: `fetchmany(2)` returns 100 rows.
-  - @tkade's reply: "size should win over arraysize, per PEP 249".
-  - "Why it fits you: Python, one Rust file, about a weekend".
-  - **Take #431** and Open on GitHub ↗.
-  - Take moves you to screen 4.
+3b · Step 4 ticks in the Plan flyout; the tests pass and test_cursor.py goes quiet: an ink ✓, no ring, no badge
 
-## 4 · #431 taken: `04-take-plan.png`, `04b-plan-approved.png`
+### W4Explain
 
-**What changes:**
-- **Task chip:** "#431 · plan".
-- **Pill (blue ring):** "Claude Code · plan ready · waiting for you".
-- **Tag on `cursor.rs`:** "#431 · yours", filled ink.
-- **Plan:** its rail badge shows 7 with a blue ring, and the flyout is open.
+`screens/09-widgets-W4Explain.png` · `html/W4Explain.dc.html` · props: `canvas="python" cam="tmp" wdg="expl"`
 
-**The 7 steps:**
+4 · Explainer on cursor.rs: entries in the flyout, numbered marks on the lines. cursor.rs opens as a temporary section in focus
 
-| # | Step | Detail | Who |
-|---|---|---|---|
-| 1 | Claim it on GitHub | — | You |
-| 2 | Reproduce | `fetchmany(2)` on 100 rows | CC |
-| 3 | Write a failing test | — | CC |
-| 4 | Fix fetchmany in cursor.rs | — | CC |
-| 5 | Run make test-python | — | CC |
-| 6 | Update the stub if needed | — | CC |
-| 7 | Commit, push, open the PR | "Conjury never writes to GitHub" | You |
+### W6Remove
 
-**Plan note:** "Claude Code works in your fork. Conjury only shows its work.
-Nothing starts until you approve." Buttons: **Approve plan** / Ask for
-changes.
+`screens/10-widgets-W6Remove.png` · `html/W6Remove.dc.html` · props: `canvas="root" cam="wplaced" wdg="remove"`
 
-**04b:** after approving, a dark bar reads "Approved · Claude Code starts with
-step 2". The pill becomes "Claude Code · starting step 2".
+6b · Removing a widget: the ⋯ menu asks first and lists what goes with it
 
-## 5 · Minimap and full map, side by side: `05-map.png`
+### W6Anatomy
 
-**The moment:** during #431, at the Python bindings layer, with Claude Code
-editing cursor.rs (step 4 of 7).
-- **Minimap:** Rust wrapper has the pulsing ink dot and Tests the red dot.
-- **Full map:** the frame "Python bindings · 4 parts · you are here" with
-  four status cards:
+`screens/11-widgets-W6Anatomy.png` · `html/W6Anatomy.dc.html`
 
-| Card | Badges and notes |
-|---|---|
-| Python API | 2 files |
-| Rust wrapper | `Claude Code editing`, `cursor.rs +2 −1`; its pulse is open |
-| Tests | red, `new test failing, as planned` |
-| Build | "nothing inside to map · pyproject.toml only" |
+6 · Anatomy of a widget: icon states, flyout, the three places output goes, removal
 
-- **Rust wrapper's pulse:**
-  - now: Claude Code editing cursor.rs, line 142
-  - yesterday: @tkade changed cursor.rs (9f2c1d)
-  - 3 d: PR #402 merged
-  - people: CC, tk, jl
-- **Connections:** `calls (PyO3)`, `uses` and `compiles (maturin)`.
-- **Stubs:** ← a program using lumen (`import lumen`) and Query layer →
-  (`next_rows(n)`).
-- **Right rail:** Issues 4, Plan 3/7, Tests ✕.
+## Chat · dock, thread, live line
 
-## 6 · File layer, cursor.rs: `06-file.png`, `06b-file-map.png`
+### C1Idle
 
-**Depth trail:** `lumen › Python bindings › Rust wrapper › cursor.rs` · depth
-4. **Summary:** "The Python Cursor, written in Rust with PyO3 · 212 lines ·
-fetchone, fetchmany, fetchall".
+`screens/12-chat-C1Idle.png` · `html/C1Idle.dc.html` · props: `canvas="python" cam="arrive" chat="idle"`
 
-**Canvas:**
-- **The code card:** lines 128–153 of `cursor.rs`. Line 138 (`fn fetchmany`)
-  carries "◎ #431" from the Issues widget.
-- **Left, Called from:** the `cursor.pyi` signature (line 41) and "a program
-  using lumen" (`rows = cur.fetchmany(2)`).
-- **Right:**
-  - Checked by: `test_cursor.py`, "checks only the default size · 14 tests
-    pass".
-  - Calls: a hatched `Executor::next_rows` (Query layer, not opened yet).
+1 · Idle: dock with thread chip, scope chip, / to type
 
-**Rails:**
-- Left: `FILE` (File view, Explainer, History), then `ANY`.
-- The **History** flyout is open: 4 commits, each with its hash, author and
-  age.
+### C2Thread
 
-**Full map (06b), "cursor.rs · 5 items":**
-- **Cards:** struct Cursor, fn fetchone, fn fetchmany (with
-  `#431 · size ignored`; its pulse is open), fn next_batch, fn fetchall
-  (changed yesterday).
-- **Connections:**
-  - fetchone, fetchmany and fetchall each `calls` next_batch
-  - fetchmany `reads arraysize` from Cursor
-- **Stubs:** ← cursor.pyi (`fetchmany()`) and Executor → (`next_rows(n)`).
-- **Empty nodes:** every function card says "nothing inside to map".
+`screens/13-chat-C2Thread.png` · `html/C2Thread.dc.html` · props: `canvas="python" cam="mid" chat="thread" hov="cursor"`
 
-## 7 · Agent working in cursor.rs: `07-working-start.png` → `07d-explainer-hover.png`
+2 · Thread open: full defocus; what the thread refers to flies out into numbered wings (hover pairs a marker with its card)
 
-The screen plays on load; "Demo · replay" in the file header restarts it.
-The Explainer flyout is open on the left.
+### C2PeekLeft
 
-| Phase | File card | Checked by | Pill, chip, rails |
-|---|---|---|---|
-| 0 (start) | Line 141 `let n = self.arraysize;` is lit with "◂ Claude Code" | ✕ failed · 14:46 · got 100 rows, expected 2 | step 4 of 7 · fixing fetchmany; Plan 3/7; Tests ✕ |
-| 1 | Line 141 struck; added `let n = size.unwrap_or(self.arraysize);` ① and `if n == 0 { return Ok(rows); }` ② | unchanged | Explainer gets ① and ② (badge 2) |
-| 2 (mid) | unchanged | … running again (pulsing ink dot) | step 5 of 7 · running the suite; Plan 4/7 |
-| 3 (done) | unchanged | ✓ passed · 14:52 | step 5 of 7 · tests passed; Plan 5/7; Tests ✓; Explainer gets ③ (badge 3) |
+`screens/14-chat-C2PeekLeft.png` · `html/C2PeekLeft.dc.html` · props: `canvas="python" cam="mid" chat="thread" peek="test"`
 
-**Throughout:**
-- The file header shows "branch fix-fetchmany-size" and a "live · your fork"
-  pill.
-- The minimap shows the fetchmany pill with the pulsing ink dot.
+2b · Peek a left-wing card (7 · test_cursor.py): the thread docks right; related cards around it in low focus
 
-**07d:** hovering Explainer ① darkens its line in the file.
+### C2PeekRight
 
-## 8 · Review and handoff: `08-review.png`, `08b-handoff.png`
+`screens/15-chat-C2PeekRight.png` · `html/C2PeekRight.dc.html` · props: `canvas="python" cam="mid" chat="thread" peek="cursor"`
 
-**Review (at the Python bindings layer):**
-- **Task chip:** "#431 · review".
-- **Pill (blue ring):** "Claude Code · done · waiting for your review".
-- **Plan badge:** 6/7, with a blue ring. Step 6 reads "skipped: the stub
-  already says int | None".
-- **Temporary section:** "#431 · Review before you commit" with "2 files
-  changed · +19 −1 · cursor.pyi unchanged". The layer behind fades to 14%.
-  - **cursor.rs diff** (+2 −1), with notes ① and ②.
-  - **test_cursor.py diff** (+17): a parametrised test for 2, 0 and None,
-    with note ③.
-  - **Checks:** "make test-python · 418 passed · new test passes · lint
-    clean".
-  - **Buttons:** Ask for changes in chat / **Approve and commit** (which goes
-    to 08b).
+2c · Peek a right-wing card (2 · cursor.rs): the thread docks left
 
-**Handoff:** a temporary section, "#431 · Committed. Push and open the PR
-yourself."
-- Commit `4e1a9c0`, "Make fetchmany respect size (#431)", signed off.
-- The commands, each with Copy:
-  - `git push -u origin fix-fetchmany-size`
-  - `gh pr create --repo lumen-db/lumen …`
-- "Conjury never writes to GitHub. Plan step 7 is yours; it ticks when the PR
-  shows up on lumen-db/lumen."
+### C3Working
 
-## 9 · States
+`screens/16-chat-C3Working.png` · `html/C3Working.dc.html` · props: `canvas="python" cam="ci" chat="working"`
 
-**09a · No agent connected:** `09a-no-agent.png`
-- The root, with the pill "No agent connected" (dashed, gray ring).
-- The dock is dashed: "No agent connected · the map, canvas and widgets still
-  work", with **Connect Claude Code**.
-- "Ask for a widget" is dimmed.
+3 · Agent working, not following: the live line names where the agent is (in Rust wrapper ›); the minimap blips where it acts, though cursor.rs is off-screen
 
-**09b · The agent asks to go outside the task:** `09b-outside-task.png`
-- The file layer after the fix.
-- **The approval card** (blue ring) above the chat:
-  - "Claude Code wants to edit a file outside #431"
-  - `query/src/executor.rs · Query layer · not in the plan`
-  - the agent's reason in quotes
-  - "It changes nothing until you answer."
-  - Keep to the plan / Allow this edit / Ask why in chat
-- **Executor::next_rows** gets a blue ring and "Claude Code asks to edit
-  this".
-- **Pill:** "Claude Code · waiting for you".
+### C3Follow
 
-**09c · A flyout over a busy canvas:** `09c-flyout-busy.png`
-- The Tests flyout is open on the right over the file layer.
-- The right column under it fades to 28%. The code stays readable.
+`screens/17-chat-C3Follow.png` · `html/C3Follow.dc.html` · props: `canvas="python" cam="follow" chat="follow"`
 
-**09d · Laptop width:** `09d-1280.png`
-- The working file layer at 1280 px.
-- The rails, minimap, chat and pills keep their size. The canvas content
-  re-centres.
+3b · Following: the camera holds on the change; the live line says Following
 
-## Kit: `kit.png`
+### C3FollowTo
 
-The kit covers:
-- the four parts (map, canvas, widgets, chat)
-- the depth trail at depths 1, 2 and 4
-- map anatomy: frame, children, labelled connections, stubs, empty nodes
-- the three card densities
-- signals and badges
-- canvas objects per layer
-- rails per layer and `ASKED` states, with badges
-- flyout anatomy and the widget table
-- the chat dock, with and without an agent
-- status pills and the task chip
-- the approval card, the minimap and the temporary section
+`screens/18-chat-C3FollowTo.png` · `html/C3FollowTo.dc.html` · props: `canvas="python" cam="follow" chat="followTo"`
+
+3c · “Following to Query layer…”: a countdown with Cancel, and an edge cue naming where it goes
+
+### C3FollowPaused
+
+`screens/19-chat-C3FollowPaused.png` · `html/C3FollowPaused.dc.html` · props: `canvas="python" cam="ci" chat="followPaused"`
+
+3d · Any input pauses Follow: “Follow paused · Resume”; the live line names where the agent is, and the minimap blips it
+
+### TFlow
+
+`screens/20-chat-TFlow.png` · `html/TFlow.dc.html` · props: `flow="1"`
+
+Thread flow · 10 steps (14 screens): Back / Next, or ← →. Buttons inside work too (Approve plan, “#431 needs you”, Approve and close).
+
+Its 14 steps, one PNG each:
+
+- `20-chat-TFlow-step01.png` · step 1 · General thread, at the root. “I want to contribute” → the agent adds the Issues widget and says so in a result line. Every message carries a small layer tag.
+- `20-chat-TFlow-step02.png` · step 2 · Same General thread, now in Python bindings: moving layers didn’t change the thread, only the tags. “Take #431” starts a task thread of its own.
+- `20-chat-TFlow-step03.png` · step 3 · The dock switches to #431 fetchmany, opened automatically. The plan is proposed here: approve it.
+- `20-chat-TFlow-step04.png` · step 4 · The agent works: the thread folds into the live line, and the work shows on the canvas.
+- `20-chat-TFlow-step05.png` · step 5a · You go to Storage engine and open the dock’s switcher: open threads first, closed after, + New thread. Pick General.
+- `20-chat-TFlow-step06.png` · step 5b · In General you ask about the WAL. #431 is mid-task, so the question is queued; “Answer now” would interrupt the work.
+- `20-chat-TFlow-step07.png` · step 6 · The agent needs you in #431 while you’re in General: the dock gets a blue ring naming the thread. It never flashes. One click takes you there.
+- `20-chat-TFlow-step08.png` · step 7a · You answer in #431. Meanwhile the agent answered the WAL question in General, where it was asked (“General · 1 new reply”).
+- `20-chat-TFlow-step09.png` · step 7b · Back in General: the WAL answer sits under its question. Each reply goes to the thread its question came from.
+- `20-chat-TFlow-step10.png` · step 8 · Task done. The agent proposes the task record: asked, decided and why, changed, learned, still open. Nothing is kept until you approve or edit it.
+- `20-chat-TFlow-step11.png` · step 9a · #431 is closed. Its record appears in cursor.rs’s History (“Changed in #431 →”), as a note on Notes and as a decision; Rust wrapper shows a thread badge.
+- `20-chat-TFlow-step12.png` · step 9b · The record is filed as real objects: a note on Notes and a decision record in a new Decisions section. Both say “from #431 →” and open the record.
+- `20-chat-TFlow-step13.png` · step 9c · In the dock’s switcher, #431 is listed under Closed with its record, still searchable. Open threads come first.
+- `20-chat-TFlow-step14.png` · step 10 · Weeks later, a follow-up starts a new thread linked to #431 and its record. Closed threads are never reopened.
+### C4Writing
+
+`screens/21-chat-C4Writing.png` · `html/C4Writing.dc.html` · props: `canvas="python" cam="work" chat="writing" write="at"`
+
+4 · Writing with attachments: click objects (they get an ink ring) or type @ to find one; each becomes a chip above the text box
+
+### C5Needs
+
+`screens/22-chat-C5Needs.png` · `html/C5Needs.dc.html` · props: `canvas="python" cam="work" chat="needs"`
+
+5 · Needs you: the live line becomes the question, ringed blue (never flashing), with the cards it concerns beside it
+
+## Task #431 and states · on the current frame
+
+### K1Take
+
+`screens/23-task-K1Take.png` · `html/K1Take.dc.html` · props: `canvas="python" cam="work" wdg="takeIssues"`
+
+1 · Taking #431: the Issues flyout shows it with “Take #431”. Taking it opens the task thread with a plan to approve (Thread flow · step 3)
+
+### K2DiffRed
+
+`screens/24-task-K2DiffRed.png` · `html/K2DiffRed.dc.html` · props: `canvas="python" cam="task" chat="working" wdg="diffRed"`
+
+2 · Live diff, tests failing: Claude Code adds the new test and its first run to “#431 · changes”; test_cursor.py turns red
+
+### K3DiffPass
+
+`screens/25-task-K3DiffPass.png` · `html/K3DiffPass.dc.html` · props: `canvas="python" cam="task" chat="working" wdg="diffPass"`
+
+2b · Tests passing: the cursor.rs diff arrives, the section grows to fit it, the run goes quiet (ink ✓)
+
+### K4Sized
+
+`screens/26-task-K4Sized.png` · `html/K4Sized.dc.html` · props: `canvas="python" cam="task" chat="working" wdg="diffSized"`
+
+2c · Same moment, but you sized the section: it keeps its size; what was added folds into “+1 from Claude Code · Grow to fit”
+
+### K5Review
+
+`screens/27-task-K5Review.png` · `html/K5Review.dc.html` · props: `canvas="python" cam="task" chat="needs" needsk="review"`
+
+3 · Review before commit: the question card, ringed blue, with both diffs beside it. Nothing is committed until you approve
+
+### K6Handoff
+
+`screens/28-task-K6Handoff.png` · `html/K6Handoff.dc.html` · props: `canvas="python" cam="task" chat="thread" wdg="handoff"`
+
+4 · Handoff: committed in your fork; pushing and the PR are yours (commands and PR text to copy)
+
+### K7Outside
+
+`screens/29-task-K7Outside.png` · `html/K7Outside.dc.html` · props: `canvas="python" cam="task" chat="needs" needsk="outside"`
+
+5 · An edit outside the task: Claude Code asks before touching connection.rs, with the proposed change and the plan beside it
+
+### S1NoAgent
+
+`screens/30-task-S1NoAgent.png` · `html/S1NoAgent.dc.html` · props: `canvas="python" cam="arrive" agent="none"`
+
+6a · No agent connected: everything reads; asking and taking are off until Claude Code is connected
+
+### S2Lost
+
+`screens/31-task-S2Lost.png` · `html/S2Lost.dc.html` · props: `canvas="python" cam="work" chat="working" agent="lost"`
+
+6b · Disconnected mid-build: the live line becomes a card; the edits so far are in your fork; Reconnect goes on from step 4
+
+### S3Refused
+
+`screens/32-task-S3Refused.png` · `html/S3Refused.dc.html` · props: `canvas="python" cam="work" chat="working" agent="refused"`
+
+6c · A refused write: Claude Code tried to push to GitHub; Conjury refused, nothing was sent, the task goes on
+
+### S4Empty
+
+`screens/33-task-S4Empty.png` · `html/S4Empty.dc.html` · props: `canvas="empty" cam="emptyland"`
+
+6d · An empty node: only the landing card, saying why, and what to do
+
+### S5Fog
+
+`screens/34-task-S5Fog.png` · `html/S5Fog.dc.html` · props: `canvas="go" cam="goland"`
+
+6e · A fogged layer: Go bindings isn’t read yet; sections are outlines until you read it
+
+### S6Narrow
+
+`screens/35-task-S6Narrow.png` · `html/S6Narrow.dc.html` · props: `canvas="python" cam="work" chat="working" width="1280" height="800"`
+
+6f · Laptop width, 1280 × 800: same frame, the dock and live line stay 620 wide
+
+## Navigation · canvas, minimap, map
+
+### N1Root
+
+`screens/36-nav-N1Root.png` · `html/N1Root.dc.html` · props: `canvas="root" cam="arrive"`
+
+1 · Root: you arrive at the landing card beside the MAP. Drag empty canvas or scroll to pan, Ctrl/⌘-scroll or pinch to zoom, Shift-drag to select
+
+### N1RootFar
+
+`screens/37-nav-N1RootFar.png` · `html/N1RootFar.dc.html` · props: `canvas="root" cam="far"`
+
+1b · Root zoomed all the way out: same rendering as at 100%
+
+### N2Py
+
+`screens/38-nav-N2Py.png` · `html/N2Py.dc.html` · props: `canvas="python" cam="arrive"`
+
+2 · Python bindings: landing card, and its 4 parts on the canvas next to what they touch (hover one)
+
+### N2PyMid
+
+`screens/39-nav-N2PyMid.png` · `html/N2PyMid.dc.html` · props: `canvas="python" cam="mid"`
+
+2b · Python bindings at 50%: 51 objects, crowded
+
+### N2PyFar
+
+`screens/40-nav-N2PyFar.png` · `html/N2PyFar.dc.html` · props: `canvas="python" cam="far"`
+
+2c · Python bindings at minimum zoom: the canvas looks the same, only smaller
+
+### N3MmWhole
+
+`screens/41-nav-N3MmWhole.png` · `html/N3MmWhole.dc.html` · props: `canvas="python" cam="wrap" mmz="out"`
+
+3a · Minimap zoomed all the way out: a silhouette, no text (hover for names)
+
+### N3MmHalf
+
+`screens/42-nav-N3MmHalf.png` · `html/N3MmHalf.dc.html` · props: `canvas="python" cam="wrap" mmz="small"`
+
+3b · Minimap, small zoom: same silhouette
+
+### N3MmNear
+
+`screens/43-nav-N3MmNear.png` · `html/N3MmNear.dc.html` · props: `canvas="python" cam="wrap" mmz="medium"`
+
+3c · Minimap, medium zoom: same silhouette
+
+### N4MapCanvas
+
+`screens/44-nav-N4MapCanvas.png` · `html/N4MapCanvas.dc.html` · props: `canvas="python" cam="arrive" map="canvas"`
+
+4 · Full map · Canvas tab: the minimap’s silhouette, large; only headings and alerts. Click a ◆ to open its level
+
+### N5MapMap
+
+`screens/45-nav-N5MapMap.png` · `html/N5MapMap.dc.html` · props: `canvas="python" cam="arrive" map="map" ask="yes"`
+
+5 · Full map · Map tab: click a node or the breadcrumb to change level; Esc or click outside returns; Go to canvas opens that level
+
+### N5RootMap
+
+`screens/46-nav-N5RootMap.png` · `html/N5RootMap.dc.html` · props: `canvas="root" cam="arrive" map="map"`
+
+5b · Full map · Map tab at the root (click Python bindings to open its level)
+
+## Motion
+
+### MotionLab
+
+`screens/47-motion-MotionLab.png` · `html/MotionLab.dc.html` · props: `canvas="root" cam="arrive" lab="1"`
+
+Motion lab on the current frame: each button replays one motion from a clean start. 1× / ¼×, reduced motion
+
+## Kit
+
+### CjKit
+
+`screens/48-kit-CjKit.png` · `html/CjKit.dc.html`
+
+Kit: colour and signals, type, objects, sections, chat and the agent, widgets
+

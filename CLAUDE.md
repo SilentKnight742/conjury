@@ -156,6 +156,15 @@ Notes for G3.5a:
   replaces the G3 frame, switch the app to `docs/design/theme.css` and point
   `theme.test.ts` back at it.
 
+Notes for G3.5a-2 (the frontend; G3.5a-1, the backend, is merged as #16):
+- The frontend renders spaces from the blocks in `docs/design/blocks.md`;
+  no hand-built lumen screens.
+- Every screenshot comes from `demo_lumen.py` composing through the real
+  MCP tools.
+- The Message block (project chat) is later: it needs connectors that are
+  not in this slice.
+- Visual effects polish comes after G4.
+
 ### G3.5b `feat/g35b-working`: working on code
 - Tasks (for example "work on #431") with task-bound widgets.
 - MCP tools for the coding step: `report_change` (file, diff, reason,
