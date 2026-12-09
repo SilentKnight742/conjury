@@ -22,6 +22,7 @@ TOOLS = {
     "set_node",
     "create_section",
     "add_to_canvas",
+    "place_node_card",
     "show_on_canvas",
     "add_widget",
     "remove_widget",

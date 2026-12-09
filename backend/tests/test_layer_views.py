@@ -3,9 +3,12 @@ connections declared at any depth, cards at every density, fog, the trail),
 a layer's canvas, the widget rails, and search. Layers are generic: the
 Rust wrapper part is a layer like any other."""
 
+import pytest
+
 from conftest import V1, V2, Space, make_client, op, settings
 from conjury import layers
 from conjury.agent import Connections, Desk
+from conjury.kernel import BadInput
 
 
 class Lumen:
@@ -126,13 +129,17 @@ def test_an_area_layer_has_edges_stubs_and_fog(store):
     assert cards["Rust wrapper"]["inside"] == {"count": 3, "label": "files"}
 
 
-def test_every_node_with_children_is_a_layer(store):
+def test_every_node_with_children_is_a_layer_but_files_are_not(store):
     lu = Lumen(store)
     wrapper = layers.layer(store, lu.space.user, lu.n["Rust wrapper"])
     assert [t["title"] for t in wrapper["trail"]] == ["lumen", "Python bindings", "Rust wrapper"]
     assert wrapper["depth"] == 3
-    edges = {names(wrapper, e) for e in wrapper["edges"]}
-    assert edges == {("connection.rs", "cursor.rs"), ("cursor.rs", "types.rs")}
+    # Its files are objects on its canvas, not cards on the map.
+    assert wrapper["children"] == [] and wrapper["edges"] == []
+    with pytest.raises(BadInput):
+        layers.layer(store, lu.space.user, lu.n["cursor.rs"])
+    with pytest.raises(BadInput):
+        layers.canvas(store, lu.space.user, lu.n["cursor.rs"])
     stubs = {(s["side"], s["title"]): s for s in wrapper["stubs"]}
     assert set(stubs) == {("out", "Query layer"), ("in", "Python API"), ("in", "Build")}
     out = stubs[("out", "Query layer")]
@@ -140,7 +147,6 @@ def test_every_node_with_children_is_a_layer(store):
     assert (out["label"], out["via"]) == ("Executor::next_rows", [lu.n["cursor.rs"]])
     assert {t["title"] for t in out["targets"]} == {"Query layer", "executor.rs"}
     assert (stubs[("in", "Build")]["style"], stubs[("in", "Build")]["via"]) == ("tooling", [])
-    assert all(c["explored"] == "light" for c in wrapper["children"])
     # Stubs come in from callers too.
     query = layers.layer(store, lu.space.user, lu.n["Query layer"])
     ins = {(s["side"], s["title"]) for s in query["stubs"]}
@@ -188,20 +194,82 @@ def test_cards_show_profile_activity_signals_and_pulse(store):
     assert (docs["count"], docs["short"], docs["pulse"]["items"]) == (0, "Docs", [])
 
 
-def test_positions_come_from_the_full_map(store):
+def test_the_canvas_has_a_landing_card_sections_and_node_cards(store):
     lu = Lumen(store)
-    lu.space.apply(
-        op(
-            op="place",
-            canvas=lu.space.id,
-            target={"type": "node", "id": lu.n["Docs"]},
-            x=300,
-            y=120,
-        )
+    sp, py = lu.space, lu.n["Python bindings"]
+    lu.profile(
+        "Python bindings",
+        summary="Lets Python programs use lumen.",
+        purpose="Lets Python programs use lumen: import lumen, open a file, run SQL.",
+        core_idea="It follows PEP 249.",
     )
-    root = by_title(layers.layer(store, lu.space.user, lu.space.id))
-    assert (root["Docs"]["position"]["x"], root["Docs"]["position"]["y"]) == (300, 120)
-    assert root["Query layer"]["position"] is None
+    files = sp.apply(
+        op(op="create_section", canvas=py, title="Files", sub="Files widget · 3 files")
+    )["operations"][0]["id"]
+    notes = sp.apply(op(op="create_section", canvas=py, title="Notes", after=files))["operations"][
+        0
+    ]["id"]
+    note = sp.record(py, shape="code.note", cells={"title": "check size=0"})
+    sp.apply(
+        op(op="place", canvas=py, target={"type": "record", "id": note}, section_id=notes),
+        op(op="place_node_card", canvas=py, node=lu.n["Rust wrapper"], touches=[files]),
+        op(op="move_section", section=notes, w=900, h=300),
+    )
+    canvas = layers.canvas(store, sp.user, py)
+    landing = canvas["landing"]
+    assert landing["path"] == ["lumen", "Python bindings"]
+    assert landing["purpose"]["value"].startswith("Lets Python programs use lumen:")
+    assert landing["core_idea"]["value"] == "It follows PEP 249."
+    assert landing["index"] == [
+        {"section": files, "title": "Files", "count": 0},
+        {"section": notes, "title": "Notes", "count": 1},
+    ]
+    assert [p["title"] for p in landing["parts"]] == [
+        "Python API",
+        "Rust wrapper",
+        "Tests",
+        "Build",
+    ]
+    assert landing["cta"] is None and landing["empty"] is False
+    by_id = {s["id"]: s for s in canvas["sections"]}
+    assert (by_id[notes]["after"], by_id[notes]["w"], by_id[notes]["h"]) == (files, 900, 300)
+    [obj] = by_id[notes]["objects"]
+    assert (obj["block"], obj["fields"]["title"]["value"], obj["fresh"]) == (
+        "note",
+        "check size=0",
+        None,  # the person placed it
+    )
+    cards = {c["title"]: c for c in canvas["nodes"]}
+    assert cards["Rust wrapper"]["touches"] == [files]
+    assert cards["Rust wrapper"]["contents"] == ["connection.rs", "cursor.rs", "types.rs"]
+    assert cards["Tests"]["touches"] == []
+    # A layer not read yet is fog, and offers to read it.
+    query = layers.canvas(store, sp.user, lu.n["Query layer"])
+    assert [s["title"] for s in query["sections"]] == ["How a call travels", "Files"]
+    assert all(s["fog"] for s in query["sections"])
+    assert {o["block"] for s in query["sections"] for o in s["objects"]} == {"fog"}
+    assert query["landing"]["cta"]["kind"] == "read"
+    # An empty layer says so.
+    empty = layers.canvas(store, sp.user, lu.n["Tests"])
+    assert empty["landing"]["empty"] and empty["landing"]["cta"]["kind"] == "ask"
+
+
+def test_what_the_agent_adds_is_fresh_until_seen(store):
+    from conftest import Agent
+
+    agent = Agent(store)
+    sp = agent.space
+    s = sp.apply(op(op="create_section", canvas=sp.id, title="Notes"))["operations"][0]["id"]
+    r = sp.record(sp.id, shape="code.note", cells={"title": "x"})
+    sp.apply(
+        op(op="place", canvas=sp.id, target={"type": "record", "id": r}, section_id=s),
+        actor=agent.actor,
+    )
+    [obj] = layers.canvas(store, sp.user, sp.id)["sections"][0]["objects"]
+    assert obj["fresh"] is not None
+    layers.mark_seen(store, sp.user, sp.id)
+    [obj] = layers.canvas(store, sp.user, sp.id)["sections"][0]["objects"]
+    assert obj["fresh"] is None
 
 
 def issues_widget(lu, **kw):
@@ -249,24 +317,14 @@ def test_asked_widgets_tag_the_map_and_canvas(store):
     assert not any(b["tone"] == "asked" for b in root["Docs"]["badges"])
     # On the Rust wrapper's canvas, the cursor.rs tile carries #431.
     sp = lu.space
-    s = sp.apply(
-        op(
-            op="create_section",
-            canvas=lu.n["Rust wrapper"],
-            title="Files",
-            x=0,
-            y=0,
-            w=660,
-            h=300,
-        )
-    )["operations"][0]["id"]
+    s = sp.apply(op(op="create_section", canvas=lu.n["Rust wrapper"], title="Files"))["operations"][
+        0
+    ]["id"]
     sp.apply(
         op(
             op="place",
             canvas=lu.n["Rust wrapper"],
             target={"type": "node", "id": lu.n["cursor.rs"]},
-            x=20,
-            y=40,
             section_id=s,
             view="file",
         ),
@@ -274,8 +332,6 @@ def test_asked_widgets_tag_the_map_and_canvas(store):
             op="place",
             canvas=lu.n["Rust wrapper"],
             target={"type": "node", "id": lu.n["connection.rs"]},
-            x=240,
-            y=40,
             section_id=s,
             view="file",
         ),
@@ -287,13 +343,6 @@ def test_asked_widgets_tag_the_map_and_canvas(store):
     assert objs["cursor.rs"]["tags"][0]["record"] == i431
     assert objs["cursor.rs"]["tags"][0]["tainted"] is False  # the person typed it
     assert objs["connection.rs"]["tags"] == []
-    # The creates connection between the two tiles is an arrow.
-    [arrow] = canvas["arrows"]
-    assert (arrow["from"], arrow["to"], arrow["kind"]) == (
-        objs["connection.rs"]["id"],
-        objs["cursor.rs"]["id"],
-        "code.creates",
-    )
     assert canvas["focus"] is None
     # Removing the widget removes what it drew.
     sp.apply(op(op="delete_widget", widget=w))
@@ -408,6 +457,32 @@ def test_rest_routes_check_visibility():
     again = client.post(f"/api/nodes/{child['id']}/enter", headers=V1).json()
     assert (first["first"], again["first"], again["visit"]) == (True, False, first["visit"])
     assert client.get("/api/node-kinds").json()[0]["key"] == "code.area"
+    assert client.post(f"/api/nodes/{sid}/seen", headers=V1).status_code == 200
+    assert client.post(f"/api/nodes/{sid}/seen", headers=V2).status_code == 404
+
+
+def test_the_person_moves_and_sizes_sections_over_rest():
+    client, _ = make_client()
+    sid = client.post(
+        "/api/spaces", json={"title": "lumen", "brief": "Map it."}, headers=V1
+    ).json()["space"]["id"]
+    ev = client.post(
+        f"/api/spaces/{sid}/apply",
+        json={"operations": [{"op": "create_section", "canvas": sid, "title": "Notes"}]},
+        headers=V1,
+    ).json()
+    section = ev["event"]["operations"][0]["id"] if "event" in ev else ev["operations"][0]["id"]
+    url = f"/api/sections/{section}"
+    assert client.patch(url, json={"x": 400, "y": 80}, headers=V1).status_code == 200
+    assert client.patch(url, json={"w": 900, "h": 300}, headers=V1).status_code == 200
+    got = client.get(f"/api/nodes/{sid}/layer/canvas", headers=V1).json()["sections"][0]
+    assert (got["x"], got["y"], got["w"], got["h"]) == (400, 80, 900, 300)
+    assert client.patch(url, json={"grow": True}, headers=V1).status_code == 200
+    got = client.get(f"/api/nodes/{sid}/layer/canvas", headers=V1).json()["sections"][0]
+    assert (got["w"], got["h"]) == (None, None)
+    for bad in ({}, {"x": 1}, {"w": 10, "h": 10}, {"grow": True, "w": 900, "h": 300}, {"x": "a"}):
+        assert client.patch(url, json=bad, headers=V1).status_code in (400, 422), bad
+    assert client.patch(url, json={"x": 1, "y": 1}, headers=V2).status_code == 404
 
 
 def test_a_record_above_the_layer_is_its_own_stub(store):

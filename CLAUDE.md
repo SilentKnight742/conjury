@@ -19,8 +19,9 @@ customer-facing agents only compose tested blocks.
 **This slice: the code mod. Conjury is an IDE, but a much better one.** You
 connect a GitHub repo; Claude Code (over Conjury's MCP server, reading GitHub
 read-only) maps it from your brief (questions → outline → approved build) as
-layers of nodes: repo → areas → parts → files. You explore it like an IDE,
-one layer at a time. There are no built-in purposes: what you want to do
+layers of nodes: repo → areas → parts. Files are objects on a layer's canvas
+that open in place as a temporary section; they are not layers. You explore
+it like an IDE, one layer at a time. There are no built-in purposes: what you want to do
 (contribute, study, review) you ask the agent for, and it composes widgets
 for it from tested widget blocks. When you work on an issue, Claude Code
 codes in your fork and Conjury shows the work live.
@@ -29,14 +30,17 @@ codes in your fork and Conjury shows the work live.
 - Three spaces, never mixed:
   - **Map** (location): the node you're in, the nodes inside it and the
     connections between them, one layer at a time; a depth trail
-    (breadcrumb, Backspace = up one level); a minimap (bottom-left, follows
-    you, drag to pan, minimal node cards) that expands to a full map
-    (status cards, pulse on hover; moving nodes only here); fog for
-    unexplored depth.
+    (breadcrumb, ↰ and Backspace = up one level); a minimap (bottom-left,
+    silhouette, drag to pan) that expands to a full map (Canvas and Map
+    tabs; the Map tab is laid out automatically, nobody moves nodes by
+    hand); fog for unexplored depth.
   - **Canvas** (information): what is at the current layer: the repo's
-    bird's-eye view at the root, an area's code and material inside it, the
-    file on a file. Infinite, spread-out dotted sections, never stacked
-    lists; sections keep their places; the person can move them.
+    bird's-eye view at the root, an area's code and material inside it.
+    Infinite, spread-out dotted sections, never stacked lists; sections keep
+    their places; the person can move and size them. Layout runs in the app
+    as a pure, deterministic function of stored intent (width, columns,
+    order, `after`, the person's moves and sizes) and measured heights; the
+    backend enforces the 12-object split rule at write time.
   - **Panels** (action): thin icon rails left and right; widgets open as
     compact flyouts; widgets fit the layer (scopes: universal, layer,
     resource, task); information results go on the canvas as a temporary
@@ -164,6 +168,15 @@ Notes for G3.5a-2 (the frontend; G3.5a-1, the backend, is merged as #16):
 - The Message block (project chat) is later: it needs connectors that are
   not in this slice.
 - Visual effects polish comes after G4.
+- Agent-event pacing follows `motion.md`: bursts play 80 ms apart; when
+  more than 600 ms of motion would queue, jump to the latest state without
+  per-item motion. The screen never lags the agent by seconds.
+- Every field from GitHub or the agent renders through the safe-text
+  helpers: no raw HTML, no images, links show their real URL.
+- Cut list if checkpoint 2 runs long, in order: related cards in the peek,
+  pinch zoom, Space-drag and middle-drag panning, the W5 screens.
+- Files are not layers (see above); layers are every node with child nodes
+  except files.
 
 ### G3.5b `feat/g35b-working`: working on code
 - Tasks (for example "work on #431") with task-bound widgets.

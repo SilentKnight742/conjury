@@ -3,18 +3,8 @@ layer lightly (and nothing deeper or sideways), the canvas is laid out by
 Conjury and never moved by the agent, and asked widgets (fixed icons,
 scopes, overlays, temporary sections) need an approved outline."""
 
-import pytest
-
 from conftest import Agent
 from conjury import layers
-from conjury.layout import (
-    GRID,
-    OBJECT_SIZES,
-    Rect,
-    place_object,
-    place_section,
-    place_temporary,
-)
 
 ROOT = {"title": "lumen", "reason": "What lumen is.", "root": True}
 PY = {"title": "Python bindings", "reason": "You know Python."}
@@ -71,8 +61,8 @@ def test_entering_a_node_lets_the_agent_map_its_next_layer(agent):
         to_end={"type": "node", "id": wrapper},
         source="github:lumen-db/lumen/bindings/python",
     )
-    s = agent.call("create_section", node=py, title="Rust wrapper")["created"][0]
-    agent.call("add_to_canvas", section=s, items=[{"target": {"type": "node", "id": wrapper}}])
+    s = agent.call("create_section", node=py, title="Files")["created"][0]
+    agent.call("place_node_card", node=wrapper, touches=[s])
     agent.call("set_node", node=py, explored="mapped")
     layer = layers.layer(agent.store, agent.user, py)
     assert layer["node"]["explored"] == "mapped"
@@ -138,52 +128,57 @@ def test_the_reserved_mapped_link_cannot_be_written(agent):
     )
 
 
-def test_the_canvas_is_laid_out_and_never_moved_by_the_agent(agent):
+def test_the_canvas_is_intent_and_never_moved_by_the_agent(agent):
     nodes = mapped(agent)
     root = agent.space.id
-    a = agent.call("create_section", node=root, title="What lumen is", size="s")["created"][0]
-    b = agent.call("create_section", node=root, title="How a query travels", size="m")["created"][0]
-    rows = {
-        r["id"]: Rect(r["x"], r["y"], r["w"], r["h"])
-        for r in agent.store._all("SELECT * FROM sections")
-    }
-    assert not rows[a].clashes(rows[b], 0)
-    assert all(v % GRID == 0 for r in rows.values() for v in (r.x, r.y, r.w, r.h))
-    repo = agent.call(
+    a = agent.call(
+        "create_section",
+        node=root,
+        title="Files at the top",
+        sub="Files widget",
+        width=1100,
+        columns=3,
+    )["created"][0]
+    b = agent.call("create_section", node=root, title="Build and run", after=a)["created"][0]
+    rows = {r["id"]: dict(r) for r in agent.store._all("SELECT * FROM sections")}
+    assert (rows[a]["width"], rows[a]["columns"], rows[a]["sub"]) == (1100, 3, "Files widget")
+    assert rows[b]["after_id"] == a and rows[b]["x"] is None
+    guide = agent.call(
         "create_record",
         node=root,
-        shape="code.repository",
-        cells={"name": "lumen", "facts": "Rust\n214 files"},
-        source="github:lumen-db/lumen",
+        shape="code.guide",
+        cells={"title": "Run the tests", "kind": "command", "detail": "make test"},
+        source="github:lumen-db/lumen/Makefile",
     )["created"][0]
     out = agent.call(
-        "add_to_canvas",
-        section=a,
-        items=[{"target": {"type": "record", "id": repo}}],
+        "add_to_canvas", section=b, items=[{"target": {"type": "record", "id": guide}}]
     )
     placed = agent.store._one("SELECT * FROM placements WHERE id = ?", (out["created"][0],))
-    assert (placed["view"], placed["w"], placed["h"]) == ("card", *OBJECT_SIZES["card"])
-    # A small section is full after one card.
-    text = agent.fails(
-        "add_to_canvas",
-        section=a,
-        items=[{"target": {"type": "node", "id": nodes["Query layer"]}, "view": "stub"}],
+    assert (placed["view"], placed["made_by"]) == ("command", None)
+    # Blocks are checked: unknown, wrong target, missing footer.
+    person = agent.call(
+        "create_record",
+        node=root,
+        shape="code.person",
+        cells={"handle": "@tkade", "role": "Lead"},
+        source="github:lumen-db/lumen/CODEOWNERS",
+    )["created"][0]
+    item = {"target": {"type": "record", "id": person}}
+    assert "block.footer" in agent.fails("add_to_canvas", section=a, items=[item])
+    assert "block.unknown" in agent.fails(
+        "add_to_canvas", section=a, items=[{**item, "block": "gantt"}]
     )
-    assert "section.full" in text
-    # Several in one call land side by side, never overlapping.
     out = agent.call(
-        "add_to_canvas",
-        section=b,
-        items=[
-            {"target": {"type": "node", "id": nodes["Python bindings"]}},
-            {"target": {"type": "node", "id": nodes["Query layer"]}},
-        ],
+        "add_to_canvas", section=a, items=[{**item, "made_by": "Overview · CODEOWNERS"}]
     )
-    objs = [
-        Rect(r["x"], r["y"], r["w"], r["h"])
-        for r in agent.store._all("SELECT * FROM placements WHERE section_id = ?", (b,))
-    ]
-    assert len(objs) == 2 and not objs[0].clashes(objs[1], 0)
+    # (The agent never moves or sizes: there is no tool for it.)
+    # A node card sits on its parent's canvas.
+    py = nodes["Python bindings"]
+    agent.call("place_node_card", node=py, touches=[a, b])
+    canvas = layers.canvas(agent.store, agent.user, root)
+    card = next(n for n in canvas["nodes"] if n["id"] == py)
+    assert card["touches"] == [a, b]
+    assert "node_card.root" in agent.fails("place_node_card", node=root)
     # The canvas tools are gated like everything else: not in a node not built.
     other = agent.space.node("Made by the person")
     assert "outline.approved_only" in agent.fails("create_section", node=other, title="x")
@@ -191,10 +186,10 @@ def test_the_canvas_is_laid_out_and_never_moved_by_the_agent(agent):
     assert "canvas.target" in agent.fails(
         "add_to_canvas",
         section=b,
-        items=[{"target": {"type": "cell", "id": repo, "slot": "name"}}],
+        items=[{"target": {"type": "cell", "id": guide, "slot": "title"}}],
     )
     assert "section.unknown" in agent.fails(
-        "add_to_canvas", section=99999, items=[{"target": {"type": "record", "id": repo}}]
+        "add_to_canvas", section=99999, items=[{"target": {"type": "record", "id": guide}}]
     )
 
 
@@ -254,9 +249,9 @@ def test_show_on_canvas_and_remove_widget(agent):
     py = nodes["Python bindings"]
     w = agent.call("add_widget", binding={"query": {"node": py}}, **ISSUES)["created"][0]
     note = agent.call(
-        "create_record", node=py, shape="core.note", cells={"title": "Call path"}, source="self"
+        "create_record", node=py, shape="code.note", cells={"title": "Call path"}, source="self"
     )["created"][0]
-    # A temporary section: placed right of everything, in focus.
+    # A temporary section: in focus.
     agent.call("create_section", node=py, title="Python API")
     out = agent.call(
         "show_on_canvas",
@@ -267,14 +262,14 @@ def test_show_on_canvas_and_remove_widget(agent):
     )
     canvas = layers.canvas(agent.store, agent.user, py)
     temp = next(s for s in canvas["sections"] if s["temporary"])
-    keep = next(s for s in canvas["sections"] if not s["temporary"])
+    keep = next(s for s in canvas["sections"] if not s["temporary"] and not s["fog"])
     assert canvas["focus"] == temp["id"] and temp["widget"] == w
-    assert temp["x"] > keep["x"] + keep["w"]
+    assert (temp["width"], temp["columns"]) == (860, 1) and not keep["temporary"]
     assert out["created"][0] == temp["id"]
     # The agent may clear its own temporary section's contents only by removing the widget.
     agent.call("remove_widget", widget=w)
     canvas = layers.canvas(agent.store, agent.user, py)
-    assert [s["title"] for s in canvas["sections"]] == ["Python API"]
+    assert [s["title"] for s in canvas["sections"] if not s["fog"]] == ["Python API"]
     assert canvas["focus"] is None
     assert "widget.unknown" in agent.fails("remove_widget", widget=w)
 
@@ -298,32 +293,3 @@ def test_resource_widget_lives_with_its_resource(agent):
         "record",
         rec,
     )
-
-
-# ---------- layout, directly ----------
-
-
-def test_sections_wrap_and_never_overlap():
-    taken: list[Rect] = []
-    for size in ("s", "m", "l", "xl", "m", "s", "l"):
-        r = place_section(taken, size)
-        assert all(not r.clashes(t, 0) for t in taken)
-        assert r.x + r.w <= 2000 or r.x == 0
-        taken.append(r)
-    assert len({r.y for r in taken}) > 1  # it wrapped
-    t = place_temporary(taken, "m")
-    assert t.x >= max(r.x + r.w for r in taken) and t.y == 0
-    assert place_temporary([], "s").x == 0
-
-
-def test_objects_fill_a_section_then_refuse():
-    box = Rect(0, 0, 680, 300)
-    taken: list[Rect] = []
-    while (spot := place_object(box, taken, "file")) is not None:
-        assert spot.x + spot.w <= box.w and spot.y + spot.h <= box.h
-        assert all(not spot.clashes(t, 0) for t in taken)
-        taken.append(spot)
-    assert len(taken) == 6  # 3 per row, 2 rows
-    with pytest.raises(KeyError):
-        place_object(box, [], "gantt")
-    assert place_object(Rect(0, 0, 340, 240), [], "code") is None

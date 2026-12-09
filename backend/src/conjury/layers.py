@@ -20,11 +20,11 @@ from typing import Any
 
 from .agent import Desk
 from .agent.desk import marked_cell, marked_record
-from .attention import subtree_signals
+from .attention import SEVERITIES, record_signals, subtree_signals
 from .kernel import Store
 from .kernel import ops as O
 from .kernel.query import run_query
-from .kernel.store import NotFound
+from .kernel.store import BadInput, NotFound, is_agent
 
 MAX_STUBS = 8
 PULSE_ITEMS = 3
@@ -475,26 +475,32 @@ def _project(store: Store, tree: _Tree, space_id: int, frame: int) -> tuple[list
     return out_edges, out_stubs[:MAX_STUBS]
 
 
+def _is_file(tree: _Tree, nid: int) -> bool:
+    return tree.nodes[nid]["kind"].endswith(".file")
+
+
+def layer_node(store: Store, actor: str, node_id: int) -> dict:
+    """A node you can be at: visible, and not a file (files are objects that
+    open in place, not layers)."""
+    node = store._visible_node(actor, node_id)
+    if node["kind"].endswith(".file"):
+        raise BadInput("a file is not a layer: it opens in place on its layer's canvas")
+    return node
+
+
 def layer(store: Store, actor: str, node_id: int) -> dict:
     """One layer of the map: the frame, its children as cards (every
     density's data), the connections between them, stubs, and the depth
-    trail. The minimap and the full map read the same data."""
-    node = store._visible_node(actor, node_id)
+    trail. The minimap and the full map read the same data. Files are not
+    layers, so they aren't cards here."""
+    node = layer_node(store, actor, node_id)
     space_id = node["space_id"]
     tree = _Tree(store, actor, space_id)
     widgets = _widgets_in_scope(store, tree, space_id, node_id)
     overlays = _overlays(store, actor, tree, space_id, widgets)
-    kids = [k for k in tree.children.get(node_id, []) if tree.visible(k)]
+    kids = [k for k in tree.children.get(node_id, []) if tree.visible(k) and not _is_file(tree, k)]
     edges, stubs = _project(store, tree, space_id, node_id)
-    positions = {
-        r["target_id"]: {"x": r["x"], "y": r["y"], "placement": r["id"]}
-        for r in store._all(
-            """SELECT * FROM placements WHERE canvas_id = ? AND target_type = 'node'
-               AND section_id IS NULL""",
-            (node_id,),
-        )
-        if r["target_id"] in kids
-    }
+    edges = [e for e in edges if e["from"] in kids and e["to"] in kids]
     frame = _card(store, actor, tree, node_id, widgets, overlays)
     frame.pop("pulse")
     return {
@@ -502,7 +508,7 @@ def layer(store: Store, actor: str, node_id: int) -> dict:
         "trail": tree.trail(node_id),
         "depth": len(tree.chain(node_id)),
         "children": [
-            {**_card(store, actor, tree, k, widgets, overlays), "position": positions.get(k)}
+            {**_card(store, actor, tree, k, widgets, overlays), "contents": _contents(tree, k)}
             for k in kids
         ],
         "edges": edges,
@@ -511,55 +517,161 @@ def layer(store: Store, actor: str, node_id: int) -> dict:
     }
 
 
+def _contents(tree: _Tree, nid: int) -> list[str]:
+    """What a node card lists: its first few children by name or, before
+    they are nodes, the files mapped in it (records drawn as files)."""
+    kids = [tree.nodes[k]["title"] for k in tree.children.get(nid, []) if tree.visible(k)]
+    if kids:
+        return kids[:3]
+    store = tree.store
+    shapes = sorted(k for k, v in store.default_views.items() if v == "file")
+    if not shapes:
+        return []
+    holes = ",".join("?" * len(shapes))
+    rows = store._all(
+        f"""SELECT c.value FROM records r JOIN shapes s ON s.id = r.shape_id
+            JOIN cells c ON c.record_id = r.id AND c.slot = 'name'
+            WHERE r.node_id = ? AND s.mod || '.' || s.name IN ({holes})
+            ORDER BY r.id LIMIT 3""",  # noqa: S608
+        (nid, *shapes),
+    )
+    return [json.loads(r["value"]) for r in rows if r["value"] not in (None, "null")]
+
+
 # ---------- the canvas ----------
 
+TONES = {"act_now": "fail", "needs_you": "needs", "watch": "watch", "changed": "changed"}
+FOG_FILES = 9
 
-def _object_data(store: Store, actor: str, tree: _Tree, target: dict) -> dict | None:
-    if target["type"] == "record":
+
+def _tone(signals: list[dict]) -> dict | None:
+    if not signals:
+        return None
+    s = min(signals, key=lambda s: SEVERITIES.index(s["severity"]))
+    return {"tone": TONES[s["severity"]], "label": s["label"], "tainted": s["tainted"]}
+
+
+def _object(store: Store, actor: str, tree: _Tree, p: dict) -> dict | None:
+    """One canvas object: its block, the target's fields (marked cells), its
+    signal, and the made-by footer."""
+    if p["target_type"] == "record":
         try:
-            return {"record": marked_record(store.record(actor, target["id"]))}
+            record = marked_record(store.record(actor, p["target_id"]))
         except NotFound:
             return None
-    nid = target["id"]
+        return {
+            "fields": record["cells"],
+            "shape": record["shape"],
+            "signal": _tone(record_signals(store, p["target_id"])),
+        }
+    nid = p["target_id"]
     if not tree.visible(nid):
         return None
     profile = _profile(store, nid)
     n = tree.nodes[nid]
+    fields = {k: v for k, v in (profile or {}).items() if k != "record"}
+    fields["title"] = {"value": n["title"], "mark": "none"}
     return {
-        "node": {
-            "id": nid,
-            "title": n["title"],
-            "kind": n["kind"],
-            "explored": n["explored"],
-            "short": _v(profile, "short") or n["title"],
-            "summary": _marked(profile, "summary"),
-            "count": _v(profile, "count"),
-            "count_unit": _v(profile, "count_unit"),
-            "trail": tree.trail(nid),
-        }
+        "fields": fields,
+        "node": {"id": nid, "title": n["title"], "kind": n["kind"], "explored": n["explored"]},
+        "signal": _tone(subtree_signals(store, actor, nid)),
     }
 
 
+def _seen(store: Store, actor: str, canvas_id: int) -> int:
+    row = store._one(
+        "SELECT event_id FROM seen WHERE actor = ? AND canvas_id = ?", (actor, canvas_id)
+    )
+    return row["event_id"] if row else 0
+
+
+def mark_seen(store: Store, actor: str, node_id: int) -> dict:
+    """The person looked at this canvas: what the agent added so far is no
+    longer fresh."""
+    layer_node(store, actor, node_id)
+    with store.atomic():
+        last = store._one("SELECT MAX(id) AS m FROM events", ())["m"] or 0
+        store._x(
+            """INSERT INTO seen (actor, canvas_id, event_id) VALUES (?, ?, ?)
+               ON CONFLICT (actor, canvas_id) DO UPDATE SET event_id = excluded.event_id""",
+            (actor, node_id, last),
+        )
+    return {"node": node_id, "seen": last}
+
+
+def _fog(count: int | None, unit: str) -> list[dict]:
+    """A layer not read yet: outlines only. Where a call travels (one row of
+    steps) and the files, known by name only."""
+
+    def section(sid, title, sub, width, columns, n, height, after):
+        return {
+            "id": sid,
+            "title": title,
+            "sub": sub,
+            "width": width,
+            "columns": columns,
+            "after": after,
+            "x": None,
+            "y": None,
+            "w": None,
+            "h": None,
+            "temporary": False,
+            "widget": None,
+            "fog": True,
+            "signal": None,
+            "objects": [
+                {
+                    "id": sid * 100 - i,
+                    "block": "fog",
+                    "target": None,
+                    "fields": {"height": {"value": height, "mark": "none"}},
+                    "made_by": None,
+                    "signal": None,
+                    "tags": [],
+                    "fresh": None,
+                }
+                for i in range(n)
+            ],
+        }
+
+    files = min(count or 6, FOG_FILES)
+    sub = f"{count} {unit} · names only" if count else "names only"
+    return [
+        section(-1, "How a call travels", "not read yet", 1200, 4, 4, 96, None),
+        section(-2, "Files", sub, 1100, 3, files, 52, -1),
+    ]
+
+
 def canvas(store: Store, actor: str, node_id: int) -> dict:
-    """What is at this layer: its sections and the objects in them (with
-    tags from asked widgets), and labelled arrows for connections between
-    objects. A temporary section in focus fades the rest (the app's job)."""
-    node = store._visible_node(actor, node_id)
+    """What is at this layer, as stored intent for the app to lay out: the
+    landing card, the sections (width, columns, after, the person's moves
+    and sizes) with their objects in order, and the child nodes' cards with
+    the sections they touch. A layer not read yet is fog."""
+    node = layer_node(store, actor, node_id)
     space_id = node["space_id"]
     tree = _Tree(store, actor, space_id)
     widgets = _widgets_in_scope(store, tree, space_id, node_id)
     overlays = _overlays(store, actor, tree, space_id, widgets)
+    seen = _seen(store, actor, node_id)
+    times: dict[int, str] = {}
+
+    def fresh(p: dict) -> dict | None:
+        if not is_agent(p["actor"] or "") or p["event_id"] <= seen:
+            return None
+        if p["event_id"] not in times:
+            times[p["event_id"]] = store.event_by_id(p["event_id"])["time"]
+        return {"time": times[p["event_id"]], "event": p["event_id"]}
+
     sections = []
-    ends: dict[tuple, int] = {}
     for s in store._all("SELECT * FROM sections WHERE canvas_id = ? ORDER BY id", (node_id,)):
         objects = []
         for p in store._all(
             "SELECT * FROM placements WHERE section_id = ? ORDER BY id", (s["id"],)
         ):
-            target = {"type": p["target_type"], "id": p["target_id"]}
-            data = _object_data(store, actor, tree, target)
+            data = _object(store, actor, tree, p)
             if data is None:
                 continue
+            target = {"type": p["target_type"], "id": p["target_id"]}
             tags = [
                 {
                     "widget": o["widget"],
@@ -570,62 +682,105 @@ def canvas(store: Store, actor: str, node_id: int) -> dict:
                 for o in overlays
                 if o["target"] == target or (target["type"] == "node" and o["node"] == target["id"])
             ]
-            ends.setdefault((p["target_type"], p["target_id"]), p["id"])
             objects.append(
                 {
                     "id": p["id"],
+                    "block": p["view"],
                     "target": target,
-                    "view": p["view"],
-                    "x": p["x"],
-                    "y": p["y"],
-                    "w": p["w"],
-                    "h": p["h"],
+                    "made_by": p["made_by"],
                     "tags": tags,
+                    "fresh": fresh(p),
                     **data,
                 }
             )
+        tones = [o["signal"] for o in objects if o["signal"]]
+        order = list(TONES.values())
         sections.append(
             {
                 "id": s["id"],
                 "title": s["title"],
+                "sub": s["sub"],
+                "width": s["width"],
+                "columns": s["columns"],
+                "after": s["after_id"],
                 "x": s["x"],
                 "y": s["y"],
                 "w": s["w"],
                 "h": s["h"],
                 "temporary": bool(s["temporary"]),
                 "widget": s["widget_id"],
+                "fog": False,
+                "signal": min(tones, key=lambda t: order.index(t["tone"])) if tones else None,
                 "objects": objects,
             }
         )
-    arrows = []
-    styles = _styled_kinds(store)
-    if styles and ends:
-        holes = ",".join("?" * len(styles))
-        for r in store._all(
-            f"SELECT * FROM links WHERE space_id = ? AND kind IN ({holes}) ORDER BY id",  # noqa: S608
-            (space_id, *styles),
-        ):
-            a = ends.get(("node" if r["from_type"] == "node" else "record", r["from_id"]))
-            b = ends.get(("node" if r["to_type"] == "node" else "record", r["to_id"]))
-            if a is None or b is None or a == b:
-                continue
-            arrows.append(
-                {
-                    "from": a,
-                    "to": b,
-                    "kind": r["kind"],
-                    "style": styles[r["kind"]],
-                    "label": r["label"],
-                    "link": r["id"],
-                    "tainted": bool(r["tainted"]),
-                }
-            )
+    profile = _profile(store, node_id)
+    lasting = [s for s in sections if not s["temporary"]]
+    if node["explored"] == "light":
+        sections = _fog(_v(profile, "count"), _v(profile, "count_unit") or "files") + sections
+    kids = [k for k in tree.children.get(node_id, []) if tree.visible(k) and not _is_file(tree, k)]
+    placed = {
+        r["node_id"]: json.loads(r["touches"])
+        for r in store._all("SELECT * FROM node_cards WHERE canvas_id = ?", (node_id,))
+    }
+    ids = {s["id"] for s in sections}
+    cards = []
+    for k in kids:
+        card = _card(store, actor, tree, k, widgets, overlays)
+        cards.append(
+            {
+                "id": k,
+                "title": card["title"],
+                "kind": card["kind"],
+                "explored": card["explored"],
+                "count": card["count"],
+                "count_unit": card["count_unit"],
+                "contents": _contents(tree, k),
+                "signal": card["signal"] and TONES[card["signal"]],
+                "badges": card["badges"],
+                "touches": [t for t in placed.get(k, []) if t in ids],
+            }
+        )
+    count = _v(profile, "count")
+    unit = _v(profile, "count_unit") or "files"
+    if node["explored"] == "light":
+        cta = {
+            "kind": "read",
+            "text": f"Read {node['title']}" + (f" · {count} {unit}" if count else ""),
+        }
+    elif not lasting and not kids and node["explored"] != "light":
+        cta = {"kind": "ask", "text": f"Ask about {node['title']}"}
+    else:
+        cta = None
+    landing = {
+        "title": node["title"],
+        "path": [t["title"] for t in tree.trail(node_id)],
+        "purpose": _marked(profile, "purpose") or _marked(profile, "summary"),
+        "core_idea": _marked(profile, "core_idea"),
+        "how_used": _marked(profile, "how_used"),
+        "index": [
+            {"section": s["id"], "title": s["title"], "count": len(s["objects"])}
+            for s in sections
+            if not s["temporary"]
+        ],
+        "parts": [{"id": c["id"], "title": c["title"]} for c in cards],
+        "cta": cta,
+        "empty": not lasting and not kids and node["explored"] != "light",
+    }
     temporary = [s["id"] for s in sections if s["temporary"]]
     return {
-        "node": {"id": node_id, "title": node["title"], "kind": node["kind"]},
+        "node": {
+            "id": node_id,
+            "title": node["title"],
+            "kind": node["kind"],
+            "explored": node["explored"],
+        },
+        "landing": landing,
         "sections": sections,
-        "arrows": arrows,
+        "nodes": cards,
         "focus": temporary[-1] if temporary else None,
+        "seen": seen,
+        "now": store._clock(),
     }
 
 

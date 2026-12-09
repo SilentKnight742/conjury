@@ -36,9 +36,10 @@ TOOLS = {
     "create_record": ["node", "shape", "cells", "source", "derived_from"],
     "set_cell": ["record", "slot", "value", "source", "derived_from"],
     "link": ["kind", "from_end", "to_end", "source", "label"],
-    "create_section": ["node", "title", "size"],
+    "create_section": ["node", "title", "sub", "width", "columns", "after"],
     "add_to_canvas": ["section", "items"],
-    "show_on_canvas": ["widget", "node", "title", "items", "size"],
+    "place_node_card": ["node", "touches"],
+    "show_on_canvas": ["widget", "node", "title", "items", "width", "columns"],
     "add_widget": [
         "title",
         "icon",

@@ -28,30 +28,68 @@ def test_every_stage_plays(tmp_path, monkeypatch, capsys):
     store = Store(db)
     register_blocks(store)
     user = store.user_actor(demo.VISITOR)
-    file_space = spaces["file"]
+    space = spaces["wrapper"]
     titles = {
         r["title"]: r["id"]
-        for r in store._all("SELECT id, title FROM nodes WHERE space_id = ?", (file_space,))
+        for r in store._all("SELECT id, title FROM nodes WHERE space_id = ?", (space,))
     }
-    root = layers.layer(store, user, file_space)
+    root = layers.layer(store, user, space)
     assert len(root["children"]) == 7 and len(root["edges"]) == 5
-    py = layers.layer(store, user, titles["Python bindings"])
-    assert {s["title"] for s in py["stubs"]} == {"a program using lumen", "Query layer"}
-    cursor = layers.layer(store, user, titles["cursor.rs"])
-    assert [t["title"] for t in cursor["trail"]] == [
-        "lumen",
-        "Python bindings",
-        "Rust wrapper",
-        "cursor.rs",
-    ]
-    assert len(cursor["children"]) == 5
-    canvas = layers.canvas(store, user, titles["Python bindings"])
-    tags = [t for sec in canvas["sections"] for o in sec["objects"] for t in o["tags"]]
-    assert {t["tag"] for t in tags} == {"#431", "#440", "#436", "#444"}
+    # The root canvas: a landing card whose index matches its sections, the MAP.
+    rc = layers.canvas(store, user, space)
+    assert [i["title"] for i in rc["landing"]["index"]] == [s["title"] for s in rc["sections"]]
+    assert {
+        "What lumen is",
+        "How a query travels",
+        "MAP",
+        "Files at the top",
+        "Build and run",
+        "Releases",
+        "Explanations",
+        "People",
+        "Notes",
+    } <= {s["title"] for s in rc["sections"]}
+    blocks = {o["block"] for sec in rc["sections"] for o in sec["objects"]}
+    assert blocks == {
+        "explanation",
+        "code",
+        "list",
+        "step",
+        "map",
+        "file",
+        "command",
+        "tracker",
+        "person",
+        "note",
+    }
+    # Every object that isn't code says which widget made it.
+    for sec in rc["sections"]:
+        for o in sec["objects"]:
+            if o["block"] in ("explanation", "step", "list", "tracker", "person"):
+                assert o["made_by"], o
+    # Python bindings: its parts as node cards beside what they touch.
+    pc = layers.canvas(store, user, titles["Python bindings"])
+    cards = {c["title"]: c for c in pc["nodes"]}
+    assert set(cards) == {"Python API", "Rust wrapper", "Tests", "Build", "Examples"}
+    assert all(cards[t]["touches"] for t in ("Python API", "Rust wrapper", "Tests", "Build"))
+    tags = [t for sec in pc["sections"] for o in sec["objects"] for t in o["tags"]]
+    assert {t["tag"] for t in tags} >= {"#431", "#440", "#436", "#444"}
     assert all(t["tainted"] for t in tags)  # issue numbers came from GitHub
-    # Nothing the agent tried was refused.
-    assert (
-        store._all("SELECT id FROM events WHERE space_id = ? AND status = 'refused'", (file_space,))
-        == []
-    )
+    # Go bindings is fog; Examples is empty; files are not layers.
+    go = layers.canvas(store, user, titles["Go bindings"])
+    assert all(s["fog"] for s in go["sections"]) and go["landing"]["cta"]["kind"] == "read"
+    ex = layers.canvas(store, user, titles["Examples"])
+    assert ex["landing"]["empty"] and ex["sections"] == []
+    wrapper = layers.canvas(store, user, titles["Rust wrapper"])
+    assert [o["node"]["title"] for o in wrapper["sections"][0]["objects"]] == [
+        "lib.rs",
+        "cursor.rs",
+        "connection.rs",
+    ]
+    # Nothing the agent tried was refused, in any stage.
+    for sid in spaces.values():
+        assert (
+            store._all("SELECT id FROM events WHERE space_id = ? AND status = 'refused'", (sid,))
+            == []
+        )
     store.close()

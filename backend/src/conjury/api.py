@@ -17,7 +17,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import layers, views
@@ -92,6 +92,17 @@ class NewLink(_Body):
 class Position(_Body):
     x: O.Coord
     y: O.Coord
+
+
+class SectionChange(_Body):
+    """The person moved a section (x, y), sized it (w, h), or pressed Grow to
+    fit (grow)."""
+
+    x: O.Coord | None = None
+    y: O.Coord | None = None
+    w: int | None = None
+    h: int | None = None
+    grow: bool = False
 
 
 class Answer(_Body):
@@ -599,7 +610,12 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
 
     @app.post("/api/nodes/{node_id}/enter")
     def enter(node_id: Id, who: Actor):
+        layers.layer_node(store, who, node_id)
         return desk.enter(who, node_id)
+
+    @app.post("/api/nodes/{node_id}/seen")
+    def seen(node_id: Id, who: Actor):
+        return layers.mark_seen(store, who, node_id)
 
     @app.get("/api/spaces/{space_id}/search")
     def search(
@@ -631,9 +647,12 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
         return {"event": apply(who, space_id, [op])}
 
     @app.patch("/api/sections/{section_id}")
-    def move_section(section_id: Id, body: Position, who: Actor):
+    def move_section(section_id: Id, body: SectionChange, who: Actor):
         space_id = store.space_of("section", section_id, who)
-        op = O.MoveSection(op="move_section", section=section_id, x=body.x, y=body.y)
+        try:
+            op = O.MoveSection(op="move_section", section=section_id, **body.model_dump())
+        except ValidationError as e:
+            raise BadInput(e.errors(include_url=False, include_context=False)[0]["msg"]) from None
         return {"event": apply(who, space_id, [op])}
 
     @app.delete("/api/sections/{section_id}")
