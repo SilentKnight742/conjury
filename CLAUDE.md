@@ -202,7 +202,10 @@ Notes for G3.5a-2 (the frontend; G3.5a-1, the backend, is merged as #16):
   where the person goes or asks; choose widgets by layer; compose purpose
   widgets (for example Issues and Plan for "I want to contribute") only on
   request; read code through GitHub's MCP, never run the repo's code; write
-  only through Conjury's tools; never post to GitHub.
+  only through Conjury's tools; never post to GitHub. An issue's `summary`
+  is one line describing the problem ("cursor.fetchmany(2) returns 100 rows:
+  it always reads arraysize"), never the title repeated. Link what objects
+  touch, call and check, so the peek's chips have something to show.
 - `docs/run.md`: how to run it (Conjury MCP plus GitHub's MCP server with a
   read-only token, the Claude Code prompt). The mapping run starts with only
   the Conjury and GitHub MCP tools allowed: no Bash, no file tools (the

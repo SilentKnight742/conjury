@@ -112,6 +112,24 @@ def test_every_stage_plays(tmp_path, monkeypatch, capsys):
     ]
     assert [c["type"] for c in cards][-2:] == ["widget", "gap"]
     assert cards[-2]["made_from"][0] == "GitHub pull requests"
+    # Issue summaries describe the problem; they never repeat the title.
+    for r in store._all(
+        """SELECT r.id FROM records r JOIN shapes s ON s.id = r.shape_id
+           WHERE s.name = 'issue' AND r.space_id = ?""",
+        (spaces["placed"],),
+    ):
+        cells = {c["slot"]: c["value"] for c in store._record_view(r["id"])["cells"]}
+        assert cells["summary"] and cells["title"].lower() not in cells["summary"].lower()
+    # A ref carries what it is linked to, for the peek's chips.
+    refs = layers.thread(store, user, spaces["explain"])["messages"]
+    cursor = next(
+        r
+        for m in refs
+        for r in m["refs"]
+        if r["object"]["fields"].get("name", {}).get("value") == "cursor.rs"
+    )
+    rel = {(x["relation"], x["arrow"]) for x in cursor["related"]}
+    assert {("issue", "↑"), ("PR", "↑"), ("called from", "←"), ("checked by", "↓")} <= rel
     # Nothing the agent tried was refused, in any stage.
     for sid in spaces.values():
         assert (

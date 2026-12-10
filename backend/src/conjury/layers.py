@@ -796,6 +796,103 @@ def canvas(store: Store, actor: str, node_id: int) -> dict:
 # ---------- the General thread ----------
 
 
+# What a link means seen from each end: (relation, arrow) when the object is
+# the link's source, and when it is the target. The peek's chip strip.
+RELATIONS = {
+    "calls": (("calls", "→"), ("called from", "←")),
+    "checks": (("checks", "↑"), ("checked by", "↓")),
+    "uses": (("uses", "→"), ("used by", "←")),
+    "creates": (("creates", "→"), ("created by", "←")),
+    "reads_writes": (("reads / writes", "→"), ("read by", "←")),
+    "builds": (("builds", "→"), ("built by", "←")),
+    "fixes": (("fixes", "→"), ("fixed by", "←")),
+    "touches": (("touches", "→"), ("touched by", "↑")),
+}
+RELATED_MAX = 8
+
+
+def _as_object(store: Store, actor: str, tree: _Tree, end_type: str, end_id: int) -> dict | None:
+    """Something a link points at, as a card the peek can show: its first
+    placement on a canvas, or else the record drawn by its shape's block."""
+    p = store._one(
+        """SELECT * FROM placements WHERE target_type = ? AND target_id = ?
+           AND section_id IS NOT NULL ORDER BY id LIMIT 1""",
+        (end_type, end_id),
+    )
+    if p is not None and tree.visible(p["canvas_id"]):
+        obj = _placed(store, actor, tree, p, [])
+        if obj is not None:
+            return {
+                **obj,
+                "canvas": {"id": p["canvas_id"], "title": tree.nodes[p["canvas_id"]]["title"]},
+            }
+    if end_type != "record":
+        return None
+    try:
+        rec = marked_record(store.record(actor, end_id))
+    except NotFound:
+        return None
+    block = store.default_views.get(rec["shape"].split("@")[0])
+    if block is None:
+        return None
+    return {
+        "id": -end_id,
+        "block": block,
+        "target": {"type": "record", "id": end_id},
+        "made_by": None,
+        "tags": [],
+        "fresh": None,
+        "fields": rec["cells"],
+        "shape": rec["shape"],
+        "signal": _tone(record_signals(store, end_id)),
+        "canvas": None,
+    }
+
+
+def _related(store: Store, actor: str, tree: _Tree, target: dict) -> list[dict]:
+    """What a canvas object is linked to, each labelled by its relation and a
+    direction arrow (↑ issue, ← called from, → calls, ↓ checked by)."""
+    if target is None:
+        return []
+    t, i = target["type"], target["id"]
+    out: list[dict] = []
+    seen: set = set()
+    rows = store._all(
+        """SELECT * FROM links WHERE (from_type = ? AND from_id = ?) OR (to_type = ? AND to_id = ?)
+           ORDER BY id""",
+        (t, i, t, i),
+    )
+    for r in rows:
+        kind = r["kind"].split(".", 1)[-1]
+        if kind not in RELATIONS:
+            continue
+        mine_is_from = r["from_type"] == t and r["from_id"] == i
+        other = (r["to_type"], r["to_id"]) if mine_is_from else (r["from_type"], r["from_id"])
+        if other[0] not in ("record", "node") or other in seen:
+            continue
+        relation, arrow = RELATIONS[kind][0 if mine_is_from else 1]
+        obj = _as_object(store, actor, tree, *other)
+        if obj is None:
+            continue
+        if kind == "touches" and not mine_is_from:
+            shape = (obj.get("shape") or "").split(".")[-1].split("@")[0]
+            relation = {"issue": "issue", "pull_request": "PR"}.get(shape, relation)
+        seen.add(other)
+        canvas = obj.pop("canvas", None)
+        out.append(
+            {
+                "relation": relation,
+                "arrow": arrow,
+                "label": r["label"],
+                "canvas": canvas,
+                "object": obj,
+            }
+        )
+        if len(out) >= RELATED_MAX:
+            break
+    return out
+
+
 def thread(store: Store, actor: str, space_id: int) -> dict:
     """The General thread: every message of the space, oldest first, each
     with its layer tag, the canvas objects it refers to (numbered: the wing
@@ -847,6 +944,7 @@ def thread(store: Store, actor: str, space_id: int) -> dict:
                     "canvas": {"id": p["canvas_id"], "title": tree.nodes[p["canvas_id"]]["title"]},
                     "section": section["title"] if section else None,
                     "object": obj,
+                    "related": _related(store, actor, tree, obj["target"]),
                 }
             )
         card = None

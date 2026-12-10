@@ -14,12 +14,13 @@ import type { CanvasObject, CanvasSection, LayerCanvas, SpaceStatus, ThreadRef }
 import type { BlockContext } from '../blocks/blocks'
 import { text } from '../blocks/fields'
 import { blockFor } from '../blocks/registry'
-import { centreOn, clampPan, contains, fitCamera, visibleWorld, zBounds, zoomAt, type Camera, type Viewport } from '../canvas/camera'
+import { arrivalCamera, centreOn, clampPan, contains, fitCamera, visibleWorld, zBounds, zoomAt, type Camera, type Viewport } from '../canvas/camera'
 import { layout as computeLayout, layoutSection, snap, type Rect, type SectionLayout } from '../canvas/layout'
 import { DeleteRequests, RefusedToast } from '../canvas/Overlays'
 import { World } from '../canvas/World'
 import { LiveLine, InfoCard, type FollowState } from '../chat/LiveLine'
-import { Peek, Switcher, ThreadColumn, Wing } from '../chat/Thread'
+import { Peek, type PeekItem } from '../chat/Peek'
+import { Switcher, ThreadColumn, Wing } from '../chat/Thread'
 import { wingsOf } from '../chat/wings'
 import { agentAt as whereIsAgent } from '../live/agent'
 import { useLive } from '../live/context'
@@ -35,8 +36,6 @@ import { isTypingTarget, keyAction } from './keys'
 
 const HEADER_H = 56
 const RING_MS = 1800 + 240
-/** Where the landing card sits when you arrive: clear of the left rail. */
-const ARRIVE_X = 104
 /** A temporary section opens at the viewport's top-left plus this. */
 const TEMP_AT = { x: 104, y: 96 }
 const COUNTDOWN_S = 3
@@ -99,6 +98,8 @@ export function Frame({ space, node, status }: { space: number; node: number; st
   const [switcher, setSwitcher] = useState(false)
   const [peek, setPeek] = useState<number | null>(() => (params.get('peek') ? Number(params.get('peek')) : null))
   const [hover, setHover] = useState<number | null>(null)
+  // Related items opened from the peek's chips, on top of the peeked card.
+  const [peekStack, setPeekStack] = useState<PeekItem[]>([])
   const [writing, setWriting] = useState(false)
   const [draft, setDraft] = useState('')
   const [attached, setAttached] = useState<number[]>([])
@@ -246,10 +247,10 @@ export function Frame({ space, node, status }: { space: number; node: number; st
     const how = params.get('cam')
     if (how === 'far') return fitCamera(lay.bounds, vp)
     if (how === 'mid') return centreOn(lay.landing, vp, Math.max(zRange[0], 0.5))
-    const z = Math.max(zRange[0], Math.min(1, (vp.h - 140) / lay.landing.h))
+    // An empty layer: the landing card alone, centred (clear of the minimap).
     const only = lay.bounds.w <= lay.landing.w + 1
-    if (only) return centreOn(lay.landing, vp, z)
-    return { x: ARRIVE_X - lay.landing.x * z, y: Math.max(40, (vp.h - lay.landing.h * z) / 2 - 60) - lay.landing.y * z, z }
+    if (only) return centreOn(lay.landing, vp, Math.max(zRange[0], Math.min(1, (vp.h - 140) / lay.landing.h)))
+    return arrivalCamera(lay.landing, vp, zRange[0])
   }, [lay, landing, vp, zRange, params])
   const camNow = cam ?? arrival
 
@@ -368,6 +369,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
 
   // ---------- keys ----------
   const closeTop = (): boolean => {
+    if (peekStack.length) return setPeekStack((st) => st.slice(0, -1)), true
     if (peek !== null) return setPeek(null), true
     if (threadOpen) return setThreadOpen(false), true
     if (temporary.length) {
@@ -435,6 +437,9 @@ export function Frame({ space, node, status }: { space: number; node: number; st
   const allRefs = useMemo(() => [...wings.left, ...wings.right], [wings])
   const peeked = peek !== null ? (allRefs.find((r) => r.n === peek) ?? null) : null
   const peekSide: 'left' | 'right' | null = peeked ? (wings.left.includes(peeked) ? 'left' : 'right') : null
+  const peekItem: PeekItem | null = peeked
+    ? (peekStack[peekStack.length - 1] ?? { object: peeked.object, canvas: peeked.canvas, section: peeked.section, n: peeked.n, related: peeked.related })
+    : null
   const fromOf = useCallback(
     (r: ThreadRef) => {
       const rect = r.canvas.id === node ? objectRect(r.object.id) : null
@@ -636,27 +641,36 @@ export function Frame({ space, node, status }: { space: number; node: number; st
             <div className="cj-defocus" aria-hidden="true" onPointerDown={() => (peek !== null ? setPeek(null) : setThreadOpen(false))} />
             {!peeked && (
               <>
-                <Wing side="left" refs={wings.left} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('left')} onHover={setHover} onPeek={setPeek} />
-                <Wing side="right" refs={wings.right} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('right')} onHover={setHover} onPeek={setPeek} />
+                <Wing side="left" refs={wings.left} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('left')} onHover={setHover} onPeek={(n) => (setPeekStack([]), setPeek(n))} />
+                <Wing side="right" refs={wings.right} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('right')} onHover={setHover} onPeek={(n) => (setPeekStack([]), setPeek(n))} />
               </>
             )}
-            {peeked && (
+            {peeked && peekItem && (
               <Peek
-                ref_={peeked}
+                item={peekItem}
+                canBack={peekStack.length > 0}
                 here={node}
                 ctx={ctx}
-                side={peekSide}
-                onClose={() => setPeek(null)}
+                side={peekSide ?? 'right'}
+                onBack={() => setPeekStack((st) => st.slice(0, -1))}
+                onOpen={(r) => setPeekStack((st) => [...st, { object: r.object, canvas: r.canvas, section: null, n: null, related: [] }])}
+                onClose={() => {
+                  setPeekStack([])
+                  setPeek(null)
+                }}
                 onAsk={() => {
-                  setAttached((a) => [...new Set([...a, peeked.object.id])])
+                  if (peekItem.object.id > 0) setAttached((a) => [...new Set([...a, peekItem.object.id])])
                   window.dispatchEvent(new KeyboardEvent('keydown', { key: '/' }))
                 }}
                 onShow={() => {
+                  const target = peekItem
+                  setPeekStack([])
                   setPeek(null)
                   setThreadOpen(false)
-                  if (peeked.canvas.id !== node) return goTo(peeked.canvas.id)
-                  const r = objectRect(peeked.object.id)
-                  if (r) window.setTimeout(() => flyTo(r, peeked.object.id), 0)
+                  if (!target.canvas) return
+                  if (target.canvas.id !== node) return goTo(target.canvas.id)
+                  const r = objectRect(target.object.id)
+                  if (r) window.setTimeout(() => flyTo(r, target.object.id), 0)
                 }}
               />
             )}

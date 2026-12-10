@@ -291,6 +291,17 @@ logged gap. The screen separates three kinds of things:
   such as working on #431). A widget whose result is information puts it on
   the canvas as a temporary section in focus, the rest faded.
 - The chat is docked at the bottom centre and fades the canvas when open.
+  What a thread refers to flies out as numbered wing cards; clicking one
+  **peeks** it: a large card in the centre (about 520 wide) with the real
+  content (a file's code with the lines the thread means highlighted, an
+  issue's text, a test file's results, an explanation's full answer), with
+  Show on canvas, Ask about it, Copy (lines, link or command) and Close.
+  The canvas behind is at very low focus; the thread and its box dock as a
+  460 px column on the other side. **What it is linked to is one strip of
+  chips under the card**, each labelled by its relation with a direction
+  arrow (↑ issue, ← called from, → calls, ↓ checked by); hover previews a
+  chip, a click makes it the centre card, and ← goes back. (This replaces
+  the related cards around the peek in the design.)
 - Working on code: Conjury is the view, not the editor (for now). The agent
   codes in the person's fork, reports each change (diff + reason) and test
   run through MCP tools; files show live read-only diffs and an "agent

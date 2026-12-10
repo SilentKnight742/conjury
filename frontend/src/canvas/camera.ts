@@ -84,3 +84,32 @@ export function edgeSpeed(pos: number, size: number): number {
   if (pos > size - EDGE_ZONE) return EDGE_MAX * ((pos - (size - EDGE_ZONE)) / EDGE_ZONE) ** 2
   return 0
 }
+
+/** The minimap's box on screen (bottom-left, 16 px in; 236 + its 38 px footer). */
+export function minimapBox(vp: Viewport): { x: number; y: number; w: number; h: number } {
+  const narrow = vp.w < 1360
+  const w = narrow ? 280 : 380
+  const h = (narrow ? 176 : 236) + 40
+  return { x: 16, y: vp.h - 16 - h, w, h }
+}
+
+/** Clear of the left rail. */
+export const ARRIVE_X = 104
+const ARRIVE_TOP = 40
+const GAP = 24
+
+/**
+ * Where you arrive: the landing card near the top-left, never under the
+ * minimap. Either it sits above the minimap (scaled to fit), or, when that
+ * would make it much smaller, beside it at full height; whichever shows it
+ * larger. At most 100 %, never below the zoom floor.
+ */
+export function arrivalCamera(landing: Rect, vp: Viewport, zMin: number): Camera {
+  const mm = minimapBox(vp)
+  const above = Math.min(1, (mm.y - GAP - ARRIVE_TOP) / landing.h)
+  const beside = Math.min(1, (vp.h - ARRIVE_TOP - GAP) / landing.h)
+  const useBeside = above < beside * 0.85
+  const z = Math.max(zMin, useBeside ? beside : above)
+  const x = useBeside ? mm.x + mm.w + GAP + 8 : ARRIVE_X
+  return { x: x - landing.x * z, y: ARRIVE_TOP - landing.y * z, z }
+}

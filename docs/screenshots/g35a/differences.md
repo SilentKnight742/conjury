@@ -14,8 +14,9 @@ is named after the design screen it reproduces (`docs/design/screens/`).
   first section they touch. Same data, same layout. So sections sit in
   different places than in the mockups, and the canvas is wider.
 - **Arrival** puts the landing card just right of the left rail, near the
-  top, at 100 % (lower only if the card would not fit). The design centres
-  it at 80–85 % on some screens.
+  top, and never under the minimap: it is scaled to fit above the minimap
+  (about 90 % at 1440 × 900), or placed beside it when that would make it
+  much smaller. Tested at 1440 and 1280 px.
 - **Object widths** follow blocks.md's formula: (width − 32 − (columns −
   1) × 12) ÷ columns. Its worked examples (345, 382) don't follow it; the
   app uses the formula (348, 388).
@@ -64,7 +65,10 @@ is named after the design screen it reproduces (`docs/design/screens/`).
 | `10-widgets-W6Remove.png` | W6Remove | ⋯ → Remove widget: the confirm block lists what goes (its board, its tags and counts, its icon). |
 | `12-chat-C1Idle.png` | C1Idle | Dock: thread chip, box, scope chip, "/", send. |
 | `13-chat-C2Thread.png` | C2Thread | Full defocus; five numbered wing cards from the objects the reply refers to, alternating left and right; hovering a marker inks its card. Cards fly from their objects (motion; not visible in a still). |
-| `14-chat-C2PeekLeft.png`, `15-chat-C2PeekRight.png` | C2Peek* | The card in the centre with Show on canvas and Ask about it; the thread and the dock docked together on the other side, 460 wide. **Cut:** related cards around the peek (first on the cut list). No Copy button. |
+| `14-chat-C2PeekLeft.png`, `15-chat-C2PeekRight.png` | C2Peek* | Reworked after review on #18. A 520-wide card in the centre with the real content (cursor.rs: its code, lines 139–141 highlighted as the thread means them), Show on canvas, Ask about it, Copy lines, ×; the canvas behind at very low focus; the thread and its box docked as a 460 px column on the other side. **Instead of the design's related cards around the peek**, one strip of chips under the card, each labelled by relation with an arrow (← called from cursor.pyi, ← used by lib.rs, ↓ checked by test_cursor.py, ↑ issue #431, ↑ PR #452). Shot in the explain stage, where the issues and PRs exist. |
+| `15b-chat-C2PeekChip.png` | (new) | Hovering a chip previews it. |
+| `15c-chat-C2PeekRelated.png` | (new) | Clicking a chip makes it the centre card (cursor.pyi, its signature line highlighted), with ← back. A card opened from a chip shows no chips of its own yet. |
+| `15d-chat-C2Peek-1280.png` | (new) | The peek at 1280 × 800: the card and the docked column still fit side by side. |
 | `16-chat-C3Working.png` | C3Working | The live line while the agent adds explanations here ("Claude Code is adding to the canvas · in Python bindings ›", Follow). The ink dot marks its object; the minimap blips there. |
 | `17-chat-C3Follow.png` | C3Follow | Following: the camera moved to the explanation the agent just placed and rings it. |
 | `18-chat-C3FollowTo.png` | C3FollowTo | "Following to Rust wrapper…" with the 3 s countdown ring and Cancel. No edge cue at the screen's right edge yet. |
@@ -75,7 +79,10 @@ is named after the design screen it reproduces (`docs/design/screens/`).
 
 ## Not reproduced
 
+Issue summaries in the demo are one-line problem descriptions (never the
+title repeated), as the agent's G4 instructions now say.
+
 K1–K7, S2 and S3, C5 (needs you) and the thread flow's steps 3–14 need
 tasks (G3.5b). MotionLab, CjKit and W6Anatomy are design boards, not app
-screens. **Cut (from the agreed list):** related cards in the peek. Pinch,
+screens. **Replaced (review on #18):** related cards around the peek became the chip strip. Pinch,
 Space-drag and middle-drag panning and the W5 screens were kept.

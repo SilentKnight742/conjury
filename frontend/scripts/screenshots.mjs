@@ -120,8 +120,18 @@ const shots2 = [
   }],
   ['12-chat-C1Idle', at(S.area, py)],
   ['13-chat-C2Thread', at(S.area, py, '?thread=1'), async () => page.locator('.cj-marker').nth(1).hover()],
-  ['14-chat-C2PeekLeft', at(S.area, py, '?thread=1&peek=2')],
-  ['15-chat-C2PeekRight', at(S.area, py, '?thread=1&peek=1')],
+  // The peek: the explain stage has the issues and PRs, so cursor.rs has chips.
+  ['14-chat-C2PeekLeft', at(S.explain, explainPy, '?thread=1&peek=2')],
+  ['15-chat-C2PeekRight', at(S.explain, explainPy, '?thread=1&peek=1')],
+  ['15b-chat-C2PeekChip', at(S.explain, explainPy, '?thread=1&peek=2'), async () => {
+    await page.locator('.cj-relchip').first().hover()
+    await page.waitForTimeout(300)
+  }],
+  ['15c-chat-C2PeekRelated', at(S.explain, explainPy, '?thread=1&peek=2'), click('.cj-relchip')],
+  ['15d-chat-C2Peek-1280', at(S.explain, explainPy, '?thread=1&peek=2'), async () => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.waitForTimeout(600)
+  }],
   ['21-chat-C4Writing', at(S.area, py), async () => {
     await page.locator('.cj-dock-input').click()
     await page.locator('.cj-obj[data-block="file"]').first().click()
@@ -136,6 +146,7 @@ for (const [name, path, before] of shots2) {
   await go(path)
   if (before) await before()
   await shot(name)
+  await page.setViewportSize({ width: 1440, height: 900 })
 }
 
 // The live line: play "working" into the database while the page watches.

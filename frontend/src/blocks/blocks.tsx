@@ -133,7 +133,7 @@ export function IssueBlock({ obj }: BlockProps) {
     <>
       <Head badge={<Badge>#{String(val(f, 'number') ?? '')}</Badge>} title={<SafeText text={text(f, 'title')} />} tags={obj.tags} />
       <SignalLine signal={obj.signal} />
-      {text(f, 'summary') && <Body clamp={2}><SafeText text={text(f, 'summary').split('\n')[0]} /></Body>}
+      {text(f, 'summary', 'relation') && <Body clamp={2}><SafeText text={text(f, 'summary', 'relation').split('\n')[0]} /></Body>}
       <Footer><SafeText text={obj.made_by} /></Footer>
     </>
   )

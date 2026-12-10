@@ -478,11 +478,22 @@ export interface RailWidget {
   records: RailRecord[]
 }
 
+export interface RelatedItem {
+  /** "issue", "called from", "calls", "checked by"... */
+  relation: string
+  /** ↑ ← → ↓ */
+  arrow: string
+  label: string | null
+  canvas: { id: number; title: string } | null
+  object: CanvasObject
+}
+
 export interface ThreadRef {
   n: number
   canvas: { id: number; title: string }
   section: string | null
   object: CanvasObject
+  related: RelatedItem[]
 }
 
 export type ThreadCard =

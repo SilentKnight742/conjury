@@ -188,52 +188,6 @@ export function Wing({
   )
 }
 
-export function Peek({
-  ref_,
-  here,
-  ctx,
-  side,
-  onShow,
-  onAsk,
-  onClose,
-}: {
-  ref_: ThreadRef
-  here: number
-  ctx: BlockContext
-  /** The wing it came from: the thread docks on the other side. */
-  side: 'left' | 'right' | null
-  onShow: () => void
-  onAsk: () => void
-  onClose: () => void
-}) {
-  const Block = blockFor(ref_.object.block).render
-  return (
-    <div className={`cj-peek is-from-${side ?? 'right'}`} role="dialog" aria-label={`Card ${ref_.n}`}>
-      <div className="cj-peek-head">
-        <span className="cj-wingnum">{ref_.n}</span>
-        <span className="cj-meta-left">
-          {ref_.canvas.id === here ? 'on this canvas' : <>in <SafeText text={ref_.canvas.title} /></>}
-          {ref_.section ? <> · <SafeText text={ref_.section} /></> : null}
-        </span>
-        <span className="cj-peek-actions">
-          <button type="button" className="cj-btn is-small" onClick={onShow}>
-            Show on canvas
-          </button>
-          <button type="button" className="cj-btn is-small" onClick={onAsk}>
-            Ask about it
-          </button>
-          <button type="button" className="cj-iconbtn" aria-label="Close" onClick={onClose}>
-            ×
-          </button>
-        </span>
-      </div>
-      <div className={`cj-peek-body cj-obj is-${blockFor(ref_.object.block).frame ?? 'card'}`}>
-        <Block obj={ref_.object} ctx={ctx} />
-      </div>
-    </div>
-  )
-}
-
 /** The dock's thread chip list: General, and what comes with tasks. */
 export function Switcher({ onPick }: { onPick: () => void }) {
   return (

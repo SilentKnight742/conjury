@@ -180,6 +180,10 @@ SHAPES: list[tuple[str, dict[str, str], list[dict]]] = [
             {"name": "excerpt", "kind": "code"},
             {"name": "excerpt_start", "kind": "number", "min": 1},
             {"name": "hot_line", "kind": "number", "min": 1},
+            # The lines a thread or a question is about: "139,140" or "138-140".
+            {"name": "hot_lines", "kind": "text", "max_len": 100},
+            # A test file's latest results, one per line: "name · result · note".
+            {"name": "results", "kind": "text", "max_len": 2000},
             {"name": "reading", "kind": "text", "max_len": 1000},
             {"name": "changed_on_main", "kind": "boolean"},
             {"name": "change_note", "kind": "text", "max_len": 300},
@@ -422,7 +426,12 @@ BLOCKS = {
         "footer": True,
     },
     "step": {"shapes": {f"{MOD}.step"}, "required": ["number", "title"], "footer": True},
-    "issue": {"shapes": {f"{MOD}.issue"}, "required": ["number", "title"], "footer": True},
+    # An issue, or a pull request (same card: number, title, one line).
+    "issue": {
+        "shapes": {f"{MOD}.issue", f"{MOD}.pull_request"},
+        "required": ["number", "title"],
+        "footer": True,
+    },
     "list": {"shapes": {f"{MOD}.list"}, "required": ["title", "rows"], "footer": True},
     "tracker": {"shapes": {f"{MOD}.tracker"}, "required": ["title", "rows"], "footer": True},
     "person": {"shapes": {f"{MOD}.person"}, "required": ["handle", "role"], "footer": True},
@@ -441,6 +450,7 @@ DEFAULT_VIEWS = {
     f"{MOD}.explanation": "explanation",
     f"{MOD}.step": "step",
     f"{MOD}.issue": "issue",
+    f"{MOD}.pull_request": "issue",
     f"{MOD}.list": "list",
     f"{MOD}.tracker": "tracker",
     f"{MOD}.person": "person",

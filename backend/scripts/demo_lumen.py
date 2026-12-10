@@ -748,23 +748,82 @@ class Run:
         files = await self.section(py, "Files", "Files widget · 9 files", 1100, 3)
         for part, path, kind, role, extra in (
             ("Python API", "lumen/__init__.py", "py", "the package entry point", {}),
-            ("Python API", "lumen/cursor.pyi", "pyi", "types for Cursor", {}),
+            (
+                "Python API",
+                "lumen/cursor.pyi",
+                "pyi",
+                "types for Cursor",
+                {
+                    "excerpt": "class Cursor:\n    arraysize: int\n"
+                    "    def fetchone(self) -> Row | None: ...\n"
+                    "    def fetchmany(self, size: int | None = None) -> list[Row]: ...\n"
+                    "    def fetchall(self) -> list[Row]: ...",
+                    "excerpt_start": 38,
+                    "hot_lines": "41",
+                },
+            ),
             ("Python API", "lumen/connection.pyi", "pyi", "types for Connection", {}),
-            ("Rust wrapper", "src/lib.rs", "rs", "PyO3 module setup", {}),
+            (
+                "Rust wrapper",
+                "src/lib.rs",
+                "rs",
+                "PyO3 module setup",
+                {
+                    "excerpt": "#[pymodule]\nfn lumen(m: &Bound<'_, PyModule>) -> PyResult<()> {\n"
+                    "    m.add_class::<Connection>()?;\n    m.add_class::<Cursor>()?;\n"
+                    "    Ok(())\n}",
+                    "excerpt_start": 12,
+                    "hot_lines": "15",
+                },
+            ),
             (
                 "Rust wrapper",
                 "src/cursor.rs",
                 "rs",
                 "Cursor · fetchone, fetchmany",
-                {"changed_on_main": True, "change_note": "yesterday"},
+                {
+                    "changed_on_main": True,
+                    "change_note": "yesterday",
+                    "excerpt": "    #[pyo3(signature = (size=None))]\n"
+                    "    fn fetchmany(&mut self, py: Python<'_>, size: Option<usize>)\n"
+                    "        -> PyResult<Vec<PyObject>> {\n"
+                    "        let mut rows = Vec::new();\n"
+                    "        let n = self.arraysize;\n"
+                    "        while rows.len() < n {\n"
+                    "            match self.next_batch(py)? {\n"
+                    "                Some(batch) => rows.extend(batch),\n"
+                    "                None => break,\n"
+                    "            }\n"
+                    "        }\n"
+                    "        Ok(rows)\n"
+                    "    }",
+                    "excerpt_start": 135,
+                    "hot_lines": "139-141",
+                },
             ),
-            ("Rust wrapper", "src/connection.rs", "rs", "open, execute, timeout", {}),
+            (
+                "Rust wrapper",
+                "src/connection.rs",
+                "rs",
+                "open, execute, timeout",
+                {
+                    "excerpt": "    fn cursor(&self) -> PyResult<Cursor> {\n"
+                    "        Ok(Cursor::new(self.inner.clone(), DEFAULT_ARRAYSIZE))\n    }",
+                    "excerpt_start": 58,
+                    "hot_lines": "59",
+                },
+            ),
             (
                 "Tests",
                 "tests/test_cursor.py",
                 "py",
                 "14 tests for Cursor",
-                {"watch": "1 flaky on 3.13"},
+                {
+                    "watch": "1 flaky on 3.13",
+                    "results": "test_fetchone · passed\ntest_fetchmany_default · passed\n"
+                    "test_fetchall · passed\ntest_arraysize · flaky · 3.13, 1 in 12 runs\n"
+                    "10 others · passed",
+                },
             ),
             ("Tests", "tests/test_connection.py", "py", "9 tests for Connection", {}),
             (
@@ -785,6 +844,12 @@ class Run:
                 key=name,
             )
             await self.place(files, rid)
+        # How the files connect (the peek's related chips).
+        await self.connect("code.calls", "cursor.pyi", "cursor.rs", "PyO3")
+        await self.connect("code.uses", "lib.rs", "cursor.rs", "registers Cursor")
+        await self.connect("code.creates", "connection.rs", "cursor.rs", "cursor()")
+        await self.connect("code.checks", "test_cursor.py", "cursor.pyi", None)
+        await self.connect("code.checks", "test_cursor.py", "cursor.rs", None)
 
         # How a call travels.
         travels = await self.section(
@@ -1007,6 +1072,20 @@ class Run:
             ("Node bindings", 461, "Node: types for Cursor", None),
         ]
         labels = {"Python bindings": "python", "Docs": "docs", "Node bindings": "node"}
+        # One line each: the problem, never the title again.
+        summaries = {
+            431: "cursor.fetchmany(2) returns 100 rows: it always reads arraysize.",
+            440: "Type checkers reject fetchmany() without an argument.",
+            436: "Calling close() on a closed connection raises instead of doing nothing.",
+            444: "Nothing checks that changing arraysize changes what fetchmany returns.",
+            447: "description is None until the first execute, so tools that read it fail.",
+            449: "After executemany, rowcount says -1 instead of the rows changed.",
+            452: "The Quickstart's connect() call has a stray argument and doesn't run.",
+            455: "fetchmany has no entry in the API reference at all.",
+            456: "Nobody explains when WAL mode helps or how to turn it on.",
+            458: "The install page still says Python 3.8 and pip install lumen-py.",
+            461: "Cursor has no TypeScript types, so editors show any.",
+        }
         firsts = {431, 440, 436, 444, 452, 455}
         for area, number, title, file in issues:
             label = labels[area] + (", good first issue" if number in firsts else "")
@@ -1015,13 +1094,12 @@ class Run:
                 "title": title,
                 "state": "open",
                 "labels": label,
-                "summary": f"{title}. Opened on GitHub, open.",
+                "summary": summaries[number],
                 "url": f"https://github.com/lumen-db/lumen/issues/{number}",
             }
             if number == 431:
                 cells |= {
                     "byline": "#431 · opened 5 d ago by @mira",
-                    "summary": "fetchmany(2) returns 100 rows.",
                     "maintainer": "@tkade",
                     "maintainer_reply": "size should win over arraysize, per PEP 249",
                     "why_fits": "Python, one Rust file, about a weekend",

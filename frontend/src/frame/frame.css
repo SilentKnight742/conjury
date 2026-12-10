@@ -1899,8 +1899,9 @@
   opacity: var(--dim-defocus);
   filter: saturate(var(--sat-defocus));
 }
+/* Peek: the canvas behind at very low focus. */
 .cj-frame.has-peek .cj-defocus {
-  background: rgba(242, 244, 246, 0.85);
+  background: rgba(242, 244, 246, 0.9);
 }
 .cj-thread {
   max-height: min(52vh, 520px);
@@ -2074,22 +2075,25 @@
   color: var(--color-text-muted);
   padding-left: 18px;
 }
+/* The peek: a 520 card centred in the space beside the docked thread. */
 .cj-peek {
+  --peek-card-w: 520px;
+  --peek-room: calc(100% - 72px - var(--dock-docked-w) - 72px);
   position: absolute;
-  top: 70px;
-  width: var(--peek-w);
+  top: 40px;
+  width: var(--peek-card-w);
+  max-height: calc(100% - 60px);
   z-index: var(--z-wings);
   display: flex;
   flex-direction: column;
   gap: 10px;
   animation: cjPeekIn calc(var(--dur-peek) * var(--slow)) var(--ease-out) both;
 }
-/* The thread docks on the other side; the card takes the space beside it. */
 .cj-peek.is-from-right {
-  left: calc(72px + var(--dock-docked-w) + max(24px, (100% - 72px - var(--dock-docked-w) - var(--peek-w) - 72px) / 2));
+  left: calc(72px + var(--dock-docked-w) + max(24px, (var(--peek-room) - var(--peek-card-w)) / 2));
 }
 .cj-peek.is-from-left {
-  right: calc(72px + var(--dock-docked-w) + max(24px, (100% - 72px - var(--dock-docked-w) - var(--peek-w) - 72px) / 2));
+  right: calc(72px + var(--dock-docked-w) + max(24px, (var(--peek-room) - var(--peek-card-w)) / 2));
 }
 @keyframes cjPeekIn {
   from {
@@ -2099,25 +2103,135 @@
   }
 }
 .cj-peek-head {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-left: 22px;
+  gap: 8px;
+  min-height: 28px;
 }
-.cj-peek-head .cj-wingnum {
-  top: 0;
-  left: 0;
-}
-.cj-peek-actions {
+.cj-peek-close {
   margin-left: auto;
-  display: flex;
-  gap: 6px;
 }
-.cj-peek-body.cj-obj {
-  position: relative;
+.cj-wingnum.is-inline {
+  position: static;
+}
+.cj-peek-card {
+  overflow: auto;
+  padding: 18px 20px 14px;
+  background: var(--color-card);
+  border: 1px solid var(--color-card-edge);
+  border-radius: 14px;
   box-shadow: var(--shadow-float);
   font-size: 14px;
+}
+.cj-title.is-large {
+  font-size: 16px;
+  white-space: normal;
+}
+.cj-peek-text {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-text);
+}
+.cj-peek-label {
+  margin: 14px 0 4px;
+}
+.cj-peek-quote {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--color-ink);
+  background: var(--color-mist);
+  border-radius: 0 6px 6px 0;
+  font-size: 13px;
+}
+.cj-peek-link {
+  margin: 10px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.cj-peek-block .cj-body {
+  -webkit-line-clamp: unset !important;
+  display: block;
+}
+.cj-code.is-peek {
+  margin-top: 12px;
+  max-height: 360px;
+  overflow: auto;
+}
+.cj-code .cj-codeline.is-hot {
+  background: rgba(20, 20, 20, 0.07);
+  box-shadow: inset 3px 0 0 var(--color-ink);
+}
+.cj-rows.is-results li {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+.cj-check {
+  display: inline-block;
+  width: 12px;
+  margin-right: 6px;
+}
+.cj-peek-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-hairline);
+}
+.cj-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cj-relwrap {
+  position: relative;
+}
+.cj-relchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 15px;
+  background: var(--color-chrome);
+  font-size: 12.5px;
+  box-shadow: var(--shadow-card);
+}
+.cj-relchip:hover {
+  border-color: var(--color-ink);
+}
+.cj-relarrow {
+  font-weight: 700;
+  width: 12px;
+  text-align: center;
+}
+.cj-relkind {
+  color: var(--color-text-muted);
+}
+.cj-relname {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.cj-relpreview {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: var(--z-popover);
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--color-chrome);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-float);
+  font-size: 12.5px;
+  animation: cjRise 160ms var(--ease-out) both;
 }
 .cj-switcher {
   position: absolute;

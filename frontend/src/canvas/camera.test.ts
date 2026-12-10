@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampPan, edgeSpeed, fitCamera, fitZoom, visibleWorld, zBounds, zoomAt } from './camera'
+import { arrivalCamera, clampPan, edgeSpeed, fitCamera, fitZoom, minimapBox, visibleWorld, zBounds, zoomAt } from './camera'
 
 const vp = { w: 1440, h: 844 }
 const bounds = { x: 0, y: 0, w: 5000, h: 3000 }
@@ -36,5 +36,24 @@ describe('the camera', () => {
     expect(edgeSpeed(40, 1000)).toBeLessThan(0)
     expect(Math.abs(edgeSpeed(10, 1000))).toBeGreaterThan(Math.abs(edgeSpeed(40, 1000)))
     expect(edgeSpeed(990, 1000)).toBeGreaterThan(edgeSpeed(960, 1000))
+  })
+})
+
+describe('arriving', () => {
+  const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  it.each([
+    [1440, 844, 560, 520],
+    [1440, 844, 560, 900],
+    [1280, 744, 560, 620],
+    [1280, 744, 560, 300],
+  ])('never puts the minimap over the landing card (%i x %i, card %i x %i)', (w, h, lw, lh) => {
+    const vp = { w, h }
+    const landing = { x: 0, y: 0, w: lw, h: lh }
+    const cam = arrivalCamera(landing, vp, 0.1)
+    const onScreen = { x: cam.x, y: cam.y, w: lw * cam.z, h: lh * cam.z }
+    expect(overlaps(onScreen, minimapBox(vp))).toBe(false)
+    expect(cam.z).toBeLessThanOrEqual(1)
+    expect(onScreen.y + onScreen.h).toBeLessThanOrEqual(h)
   })
 })
