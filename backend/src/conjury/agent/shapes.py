@@ -81,6 +81,12 @@ SHAPES: list[tuple[str, list[dict]]] = [
             {"name": "text", "kind": "text", "required": True, "max_len": 4000},
             {"name": "kind", "kind": "choice", "choices": ["user", "reply", "action"]},
             {"name": "reply_to", "kind": "number"},
+            # What it refers to: canvas objects (placement ids, JSON list),
+            # drawn as numbered wing cards when the thread is open.
+            {"name": "refs", "kind": "text", "max_len": 400},
+            # A card under the reply: the widget it built, or the gap it hit.
+            {"name": "widget", "kind": "number"},
+            {"name": "gap", "kind": "number"},
         ],
     ),
     (

@@ -17,7 +17,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import layers, views
@@ -94,6 +94,17 @@ class Position(_Body):
     y: O.Coord
 
 
+class SectionChange(_Body):
+    """The person moved a section (x, y), sized it (w, h), or pressed Grow to
+    fit (grow)."""
+
+    x: O.Coord | None = None
+    y: O.Coord | None = None
+    w: int | None = None
+    h: int | None = None
+    grow: bool = False
+
+
 class Answer(_Body):
     answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
@@ -111,6 +122,17 @@ class Decline(_Body):
 
 class Message(_Body):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    # Canvas objects you attached (placement ids).
+    refs: list[Id] = Field(default_factory=list, max_length=12)
+
+
+class PlaceWidget(_Body):
+    """Place a widget's list on a canvas as a lasting section."""
+
+    node: Id
+    title: O.Title | None = None
+    # Only the records whose filter slot has this value (a flyout chip).
+    value: Annotated[str, StringConstraints(max_length=100)] | None = None
 
 
 class NewConnection(_Body):
@@ -524,7 +546,23 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
 
     @app.post("/api/nodes/{node_id}/messages", status_code=201)
     def send_message(node_id: Id, body: Message, who: Actor):
-        return desk.send_message(who, node_id, body.text)
+        return desk.send_message(who, node_id, body.text, body.refs)
+
+    @app.get("/api/spaces/{space_id}/thread")
+    def thread(space_id: Id, who: Actor):
+        return layers.thread(store, who, space_id)
+
+    @app.post("/api/widgets/{widget_id}/place", status_code=201)
+    def place_widget(widget_id: Id, body: PlaceWidget, who: Actor):
+        return {
+            "event": layers.place_widget(store, who, widget_id, body.node, body.title, body.value)
+        }
+
+    @app.post("/api/sections/{section_id}/keep")
+    def keep_section(section_id: Id, who: Actor):
+        space_id = store.space_of("section", section_id, who)
+        op = O.MoveSection(op="move_section", section=section_id, keep=True)
+        return {"event": apply(who, space_id, [op])}
 
     @app.get("/api/spaces/{space_id}/gaps")
     def gaps(space_id: Id, who: Actor):
@@ -599,7 +637,12 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
 
     @app.post("/api/nodes/{node_id}/enter")
     def enter(node_id: Id, who: Actor):
+        layers.layer_node(store, who, node_id)
         return desk.enter(who, node_id)
+
+    @app.post("/api/nodes/{node_id}/seen")
+    def seen(node_id: Id, who: Actor):
+        return layers.mark_seen(store, who, node_id)
 
     @app.get("/api/spaces/{space_id}/search")
     def search(
@@ -631,9 +674,12 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
         return {"event": apply(who, space_id, [op])}
 
     @app.patch("/api/sections/{section_id}")
-    def move_section(section_id: Id, body: Position, who: Actor):
+    def move_section(section_id: Id, body: SectionChange, who: Actor):
         space_id = store.space_of("section", section_id, who)
-        op = O.MoveSection(op="move_section", section=section_id, x=body.x, y=body.y)
+        try:
+            op = O.MoveSection(op="move_section", section=section_id, **body.model_dump())
+        except ValidationError as e:
+            raise BadInput(e.errors(include_url=False, include_context=False)[0]["msg"]) from None
         return {"event": apply(who, space_id, [op])}
 
     @app.delete("/api/sections/{section_id}")

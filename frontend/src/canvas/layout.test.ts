@@ -1,63 +1,148 @@
 import { describe, expect, it } from 'vitest'
-import type { Canvas, ChildCard, Widget } from '../api/types'
-import { edgeSpeed, freeSpot, overlaps, snap } from './geometry'
-import { layout } from './layout'
+import { layout, layoutSection, objectWidth, type LayoutInput, type Rect, type SectionIntent } from './layout'
 
-const node = (id: number, x: number, y: number): ChildCard => ({
-  id, space_id: 1, parent_id: 1, title: `n${id}`, created_event: 1, created_at: 0,
-  placement: { id, canvas_id: 1, target: { type: 'node', id }, x, y, w: 300, h: 64, layer: 0, section: null },
-  signals: [], signal_count: 0, counts: [], lead: null, item: null,
-})
-const widget = (id: number, x: number, y: number, h: number): Widget => ({
-  id, node_id: 1, view: 'metric', title: 'Plan steps done', binding: { records: [] }, config: {}, records: [],
-  placement: { id: 100 + id, canvas_id: 1, target: { type: 'widget', id }, x, y, w: 240, h, layer: 0, section: null },
-})
-const canvas = (widgets: Widget[], children: ChildCard[]): Canvas => ({
-  node: { id: 1, space_id: 1, parent_id: null, title: 'lumen', created_event: 1, created_at: 0 },
-  path: [], lead: null, item: null, counts: [], signals: [],
-  rollup: { act_now: 0, needs_you: 0, watch: 0, changed: 0 },
-  ghosts: [], widgets, records: [], children,
+const sec = (id: number, extra: Partial<SectionIntent> = {}): SectionIntent => ({
+  id,
+  width: 820,
+  columns: 2,
+  after: null,
+  x: null,
+  y: null,
+  w: null,
+  h: null,
+  objects: [],
+  ...extra,
 })
 
-describe('root widgets take space', () => {
-  it('moves a card saved on top of a widget to the nearest free spot', () => {
-    const items = layout(canvas([widget(1, 20, 300, 120)], [node(2, 40, 340)]), new Map(), false, 1440)
-    const [w, n] = items.map((i) => i.rect)
-    expect(overlaps(n, w, 0)).toBe(false)
-    expect(overlaps(n, w)).toBe(false)
-  })
+function input(sections: SectionIntent[], extra: Partial<LayoutInput> = {}): LayoutInput {
+  return {
+    landing: { w: 560, h: 420 },
+    sections,
+    nodes: [],
+    heights: new Map(),
+    fallback: 80,
+    gap: 200,
+    ...extra,
+  }
+}
 
-  it('uses the measured height, not the saved one, for a widget that grew', () => {
-    const c = canvas([widget(1, 20, 300, 120)], [node(2, 20, 460)])
-    const saved = layout(c, new Map(), false, 1440)
-    expect(saved[1].rect).toMatchObject({ x: 20, y: 460 }) // clear of a 120 px widget
-    const grown = layout(c, new Map(), false, 1440, new Map([['widget:1', 260]]))
-    expect(grown[0].rect.h).toBe(260)
-    expect(overlaps(grown[1].rect, grown[0].rect)).toBe(false)
-  })
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
-  it('a card dropped on a widget lands beside it, and a card moved there is moved off', () => {
-    const items = layout(canvas([widget(1, 20, 300, 200)], [node(2, 400, 40)]), new Map(), false, 1440)
-    const others = items.filter((i) => i.kind === 'widget').map((i) => i.rect)
-    const foot = freeSpot({ x: snap(60), y: snap(330), w: 300, h: 64 }, others)
-    expect(overlaps(foot, others[0])).toBe(false)
-    const moved = layout(canvas([widget(1, 20, 300, 200)], [node(2, 400, 40)]), new Map([['node:2', { x: 60, y: 330 }]]), false, 1440)
-    expect(overlaps(moved[1].rect, moved[0].rect)).toBe(false)
+function serial(l: ReturnType<typeof layout>) {
+  return JSON.stringify({
+    landing: l.landing,
+    sections: [...l.sections.entries()].map(([k, v]) => [k, v.rect, [...v.objects.entries()], v.folded]),
+    nodes: [...l.nodes.entries()],
+    connectors: l.connectors,
+    bounds: l.bounds,
   })
+}
 
-  it('two widgets never overlap either', () => {
-    const items = layout(canvas([widget(1, 20, 60, 200), widget(2, 40, 100, 200)], []), new Map(), false, 1440)
-    expect(overlaps(items[0].rect, items[1].rect)).toBe(false)
+describe('object widths come from the section', () => {
+  // blocks.md: (width - 32 - (columns - 1) x 12) / columns. (Its worked
+  // examples, 345 and 382, don't follow its own formula; the formula wins.)
+  it('follows the formula in blocks.md', () => {
+    expect(objectWidth(1100, 3)).toBe(348)
+    expect(objectWidth(820, 2)).toBe(388)
+    expect(objectWidth(860, 1)).toBe(828)
   })
 })
 
-describe('edge auto-pan', () => {
-  it('is still outside the zone and speeds up the deeper the pointer goes', () => {
-    expect(edgeSpeed(200)).toBe(0)
-    const speeds = [90, 70, 48, 24, 0, -40].map(edgeSpeed)
-    for (let i = 1; i < speeds.length; i++) expect(speeds[i]).toBeGreaterThanOrEqual(speeds[i - 1])
-    expect(speeds[4]).toBe(48)
-    // Accelerating: the second half of the zone gains more than the first.
-    expect(edgeSpeed(0) - edgeSpeed(48)).toBeGreaterThan(edgeSpeed(48) - edgeSpeed(95))
+describe('masonry inside a section', () => {
+  it('puts each object in the shortest column, leftmost on ties', () => {
+    const heights = new Map([
+      [1, 100],
+      [2, 60],
+      [3, 50],
+      [4, 40],
+    ])
+    const l = layoutSection(sec(1, { objects: [1, 2, 3, 4] }), heights, 80)
+    expect(l.objects.get(1)).toEqual({ x: 16, y: 30, w: 388, h: 100 })
+    expect(l.objects.get(2)).toEqual({ x: 416, y: 30, w: 388, h: 60 })
+    expect(l.objects.get(3)).toEqual({ x: 416, y: 102, w: 388, h: 50 }) // column 2 is shorter
+    expect(l.objects.get(4)).toEqual({ x: 16, y: 142, w: 388, h: 40 })
+    expect(l.contentH).toBe(30 + 152 + 16) // the taller column: 100 + 12 + 40
+  })
+})
+
+describe('the canvas layout', () => {
+  const sections = [
+    sec(1, { objects: [11, 12, 13] }),
+    sec(2, { width: 1200, columns: 5, objects: [21, 22] }),
+    sec(3, { after: 1, objects: [31] }),
+    sec(4, { after: 2 }),
+    sec(5, { after: 3, objects: [51, 52] }),
+  ]
+
+  it('is the same for the same input', () => {
+    const a = layout(input(sections))
+    const b = layout(input([...sections].reverse()))
+    expect(serial(a)).toBe(serial(b))
+    expect(serial(layout(input(sections)))).toBe(serial(a))
+  })
+
+  it('starts with the landing card and stacks sections after their `after`', () => {
+    const l = layout(input(sections))
+    expect(l.landing).toEqual({ x: 0, y: 0, w: 560, h: 420 })
+    const r = (id: number) => l.sections.get(id)!.rect
+    expect(r(1).x).toBe(760) // landing 560 + gap 200
+    expect(r(3).x).toBe(r(1).x)
+    expect(r(3).y).toBe(r(1).y + r(1).h + 200)
+    expect(r(5).y).toBe(r(3).y + r(3).h + 200)
+    expect(r(2).x).toBe(r(1).x + 820 + 200)
+    expect(r(4).y).toBe(r(2).y + r(2).h + 200)
+  })
+
+  it('never overlaps, and lands on the 10 px grid', () => {
+    const l = layout(input(sections, { nodes: [{ id: 90, touches: [1, 4] }, { id: 91, touches: [1] }] }))
+    const rects = [l.landing, ...[...l.sections.values()].map((s) => s.rect), ...l.nodes.values()]
+    for (let i = 0; i < rects.length; i++) {
+      expect(rects[i].x % 10).toBe(0)
+      expect(rects[i].y % 10).toBe(0)
+      for (let j = i + 1; j < rects.length; j++) expect(overlaps(rects[i], rects[j])).toBe(false)
+    }
+  })
+
+  it('pushes the sections below down when one grows', () => {
+    const before = layout(input(sections))
+    const heights = new Map([[31, 400]])
+    const after = layout(input(sections, { heights }))
+    const grow = after.sections.get(3)!.rect.h - before.sections.get(3)!.rect.h
+    expect(grow).toBe(400 - 80)  // both heights land on the grid
+    expect(after.sections.get(5)!.rect.y - before.sections.get(5)!.rect.y).toBe(grow)
+    expect(after.sections.get(2)!.rect).toEqual(before.sections.get(2)!.rect)
+  })
+
+  it('keeps your moves and sizes, and counts what folds', () => {
+    const mine = sections.map((s) => (s.id === 3 ? { ...s, x: 5000, y: 3000 } : s.id === 5 ? { ...s, w: 820, h: 120 } : s))
+    const l = layout(input(mine, { heights: new Map([[51, 100], [52, 100]]) }))
+    expect(l.sections.get(3)!.rect).toMatchObject({ x: 5000, y: 3000 })
+    // 5 follows 3: it moved with it.
+    expect(l.sections.get(5)!.rect.x).toBe(5000)
+    expect(l.sections.get(5)!.rect.h).toBe(120)
+    expect(l.sections.get(5)!.folded).toEqual([51, 52])
+    expect(l.sections.get(5)!.contentH).toBe(30 + 100 + 16)
+  })
+
+  it('puts node cards beside what they touch, with connectors', () => {
+    const l = layout(input(sections, { nodes: [{ id: 90, touches: [1, 2] }, { id: 91, touches: [] }] }))
+    const s1 = l.sections.get(1)!.rect
+    const n = l.nodes.get(90)!
+    expect(n.x + n.w + 40).toBeLessThanOrEqual(s1.x)
+    expect(n.y).toBe(s1.y)
+    expect(l.connectors.filter((c) => c.node === 90).map((c) => c.section)).toEqual([1, 2])
+    // A node touching nothing sits under the landing card.
+    expect(l.nodes.get(91)!.y).toBeGreaterThan(l.landing.y + l.landing.h)
+  })
+
+  it('survives an `after` cycle and a missing `after`', () => {
+    const l = layout(input([sec(1, { after: 2 }), sec(2, { after: 1 }), sec(3, { after: 99 })]))
+    expect([...l.sections.keys()].sort()).toEqual([1, 2, 3])
+  })
+
+  it('wraps to a new row when the columns get too wide', () => {
+    const wide = [1, 2, 3, 4, 5, 6].map((id) => sec(id, { width: 1200, columns: 4 }))
+    const l = layout(input(wide))
+    expect(new Set([...l.sections.values()].map((s) => s.rect.y)).size).toBeGreaterThan(1)
   })
 })

@@ -18,7 +18,6 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from . import layout as L
 from .agent import Connection, Connections, Desk, DeskError, LimitReached, Unauthorised
 from .agent import shapes as S
 from .agent.desk import RULES
@@ -78,12 +77,17 @@ class CellAddrIn(_In):
 
 class CanvasItemIn(_In):
     target: EndpointIn
-    # How to draw it; left out: the shape's default (or file/node for nodes).
-    view: O.CanvasView | None = None
+    # The block that draws it (list_shapes: blocks); left out: the shape's
+    # default block.
+    block: O.BlockKey | None = None
+    # The footer: which widget made it ("Issues widget · Python · 5 d").
+    made_by: O.MadeBy | None = None
 
 
-SectionSize = Literal[tuple(L.SECTION_SIZES)]
-Items = Annotated[list[CanvasItemIn], Field(min_length=1, max_length=20)]
+SectionWidth = Annotated[int, Field(ge=O.SECTION_MIN_W, le=O.SECTION_MAX_W, strict=True)]
+Columns = Annotated[int, Field(ge=1, le=O.COLUMNS_MAX, strict=True)]
+SectionSub = Annotated[str, StringConstraints(max_length=120)]
+Items = Annotated[list[CanvasItemIn], Field(min_length=1, max_length=O.SECTION_MAX_OBJECTS)]
 KindStr = Annotated[str, StringConstraints(max_length=81)]
 
 
@@ -209,8 +213,20 @@ def build_server(
                 "link_kinds": [k for k in store.link_kinds() if k["key"] not in S.RESERVED_LINKS],
                 "node_kinds": store.node_kinds(),
                 "views": list(O.VIEWS),
-                "canvas_views": list(O.CANVAS_VIEWS),
-                "section_sizes": {k: list(v) for k, v in L.SECTION_SIZES.items()},
+                "blocks": {
+                    k: {
+                        "shapes": sorted(b["shapes"]),
+                        "node_kinds": sorted(b["node_kinds"]),
+                        "required": b["required"],
+                        "needs_made_by": b["footer"],
+                    }
+                    for k, b in store.blocks.items()
+                },
+                "section": {
+                    "width": [O.SECTION_MIN_W, O.SECTION_MAX_W],
+                    "columns": [1, O.COLUMNS_MAX],
+                    "max_objects": O.SECTION_MAX_OBJECTS,
+                },
                 "icons": list(O.ICONS),
             }
 
@@ -331,16 +347,24 @@ def build_server(
         node: Id,
         title: Annotated[Text, StringConstraints(max_length=200)],
         ctx: Context,
-        size: SectionSize = "m",
+        sub: SectionSub | None = None,
+        width: SectionWidth = 820,
+        columns: Columns = 2,
+        after: Id | None = None,
     ) -> dict[str, Any]:
-        """A dotted section on a node's canvas. Conjury picks the place; sizes are in
-        list_shapes. Only the person moves or removes sections."""
-        return run(ctx, lambda c: event_result(desk.create_section(c, node, title, size)))
+        """A dotted section on a node's canvas, for one purpose and one maker. sub says
+        what made it ("Files widget · 9 files"). Give width and columns (1100/3,
+        1200/4 for steps, 860/1, 820/2, 460/1) and the section it comes after; Conjury
+        lays it out, and growth pushes the sections below down. At most 12 objects:
+        split by the natural key. Only the person moves or sizes sections."""
+        spec = {"title": title, "sub": sub, "width": width, "columns": columns, "after": after}
+        return run(ctx, lambda c: event_result(desk.create_section(c, node, spec)))
 
     @server.tool()
     def add_to_canvas(section: Id, items: Items, ctx: Context) -> dict[str, Any]:
-        """Put nodes or records in a section, in order; Conjury lays them out on the
-        grid. Refused when they do not fit (make another section)."""
+        """Put records or file nodes in a section, in order, each drawn by a block
+        (list_shapes: blocks). Every object that isn't code says in made_by which
+        widget made it. Refused past 12 objects (make another section)."""
         return run(
             ctx,
             lambda c: event_result(
@@ -349,21 +373,33 @@ def build_server(
         )
 
     @server.tool()
+    def place_node_card(
+        node: Id,
+        ctx: Context,
+        touches: Annotated[list[Id], Field(max_length=6)] | None = None,
+    ) -> dict[str, Any]:
+        """Put a child node's card on its parent's canvas beside the sections it
+        touches (dashed connectors to them). Files are objects, not node cards."""
+        return run(ctx, lambda c: event_result(desk.place_node_card(c, node, list(touches or []))))
+
+    @server.tool()
     def show_on_canvas(
         widget: Id,
         node: Id,
         title: Annotated[Text, StringConstraints(max_length=200)],
         items: Items,
         ctx: Context,
-        size: SectionSize = "l",
+        width: SectionWidth = 860,
+        columns: Columns = 1,
     ) -> dict[str, Any]:
         """Show a widget's result on a node's canvas as a temporary section in focus.
-        It goes when the widget is removed."""
+        It goes when the widget is removed, or when the person closes it."""
+        spec = {"title": title, "width": width, "columns": columns}
         return run(
             ctx,
             lambda c: event_result(
                 desk.show_on_canvas(
-                    c, widget, node, title, size, [i.model_dump(exclude_none=True) for i in items]
+                    c, widget, node, spec, [i.model_dump(exclude_none=True) for i in items]
                 )
             ),
         )
@@ -475,10 +511,21 @@ def build_server(
         ctx: Context,
         kind: Literal["reply", "action"] = "reply",
         reply_to: Id | None = None,
+        refs: Annotated[list[Id], Field(max_length=12)] | None = None,
+        widget: Id | None = None,
+        gap: Id | None = None,
     ) -> dict[str, Any]:
-        """Reply in a node's chat ('reply'), or log what you did there ('action',
-        e.g. 'Read cursor.rs 120-170')."""
-        return run(ctx, lambda c: desk.post_message(c, node, text, kind, reply_to, source))
+        """Reply in the General thread ('reply'), from the node (layer) it is about, or
+        log what you did there ('action', e.g. 'Read cursor.rs 120-170'). refs: the
+        canvas objects (placement ids) the reply is about; they become its numbered
+        wing cards, in order. widget: the widget you just built for this request;
+        gap: the gap you reported when no tested block could do it."""
+        return run(
+            ctx,
+            lambda c: desk.post_message(
+                c, node, text, kind, reply_to, source, list(refs or []), widget, gap
+            ),
+        )
 
     @server.tool()
     def report_gap(

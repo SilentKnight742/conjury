@@ -253,16 +253,17 @@ logged gap. The screen separates three kinds of things:
   calls, uses, reads/writes), one layer at a time. A node with nothing
   inside says so. A **depth trail** (breadcrumb) shows how deep you are
   (lumen › Python bindings › Rust wrapper) and is how you go out, one level
-  or straight to the root; Backspace goes up one level; there is no separate
-  "up" button. Nodes carry attention signals and badges (what changed, what
+  or straight to the root; the ↰ button and Backspace go up one level. Nodes carry attention signals and badges (what changed, what
   is busy, what needs you, agent activity) at three densities: minimal (dot,
   title, count), status (progress, due, counts) and pulse (the latest few
   events, people); see the node-card example from the design sessions.
   - **Minimap**: the same map, small, in a corner; centred on where you are
     and following you; drag to pan; click a node to go there; nodes show
     the minimal density.
-  - **Full map**: the minimap expanded; node cards at status density (pulse
-    on hover or selection); moving nodes happens only here.
+  - **Full map**: the minimap expanded, with two tabs. Canvas: the
+    silhouette, large. Map: the layer above, this layer and the layers
+    below, laid out automatically (nobody moves nodes by hand); node cards
+    at status density.
   - Unexplored depth shows as fog: mapped lightly until you or a widget go
     there.
   - No lens bar. "Changed" and "alive" are attention signals and badges;
@@ -270,18 +271,37 @@ logged gap. The screen separates three kinds of things:
 - **Canvas: the information space.** What is at the current layer. At the
   root, the bird's-eye view of the whole repo (what it is, how the areas fit
   together, how to build and run it). Inside an area, that area's code and
-  material; on a file, the file. Infinite, with spread-out dotted sections,
-  never stacked lists; sections keep their places, and the person can move
-  sections and the objects inside them.
+  material. **Files are not layers**: a file is an object on its layer's
+  canvas and opens in place as a temporary section (the code, with
+  Explainer marks). Infinite, with spread-out dotted sections, never
+  stacked lists; sections keep their places, and the person can move and
+  size them.
+  - **Layout runs in the app** from stored intent: each section's width,
+    columns, order and `after` reference, the person's moves and sizes,
+    plus measured object heights. It is a pure, deterministic function (no
+    randomness); the agent never gives coordinates. The backend enforces
+    the countable split rule (at most 12 objects a section) at write time;
+    height overflow shows as the fold ("+N · Grow to fit").
 - **Panels: the action space.** Thin icon rails on the left and right
   (Miro-like); click an icon to open its widget as a compact flyout, use it,
   or watch the agent use it. Widgets fit the layer you are in (repo-level at
-  the root, area-level in an area, file-level on a file), chosen by the
+  the root, area-level in an area, file-level on an open file), chosen by the
   agent by the rules for that layer, plus any the person asks for. Scopes:
   universal, layer, resource-bound (a selected file), task-bound (a task
   such as working on #431). A widget whose result is information puts it on
   the canvas as a temporary section in focus, the rest faded.
 - The chat is docked at the bottom centre and fades the canvas when open.
+  What a thread refers to flies out as numbered wing cards; clicking one
+  **peeks** it: a large card in the centre (about 520 wide) with the real
+  content (a file's code with the lines the thread means highlighted, an
+  issue's text, a test file's results, an explanation's full answer), with
+  Show on canvas, Ask about it, Copy (lines, link or command) and Close.
+  The canvas behind is at very low focus; the thread and its box dock as a
+  460 px column on the other side. **What it is linked to is one strip of
+  chips under the card**, each labelled by its relation with a direction
+  arrow (↑ issue, ← called from, → calls, ↓ checked by); hover previews a
+  chip, a click makes it the centre card, and ← goes back. (This replaces
+  the related cards around the peek in the design.)
 - Working on code: Conjury is the view, not the editor (for now). The agent
   codes in the person's fork, reports each change (diff + reason) and test
   run through MCP tools; files show live read-only diffs and an "agent

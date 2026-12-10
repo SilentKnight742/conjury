@@ -36,9 +36,10 @@ TOOLS = {
     "create_record": ["node", "shape", "cells", "source", "derived_from"],
     "set_cell": ["record", "slot", "value", "source", "derived_from"],
     "link": ["kind", "from_end", "to_end", "source", "label"],
-    "create_section": ["node", "title", "size"],
+    "create_section": ["node", "title", "sub", "width", "columns", "after"],
     "add_to_canvas": ["section", "items"],
-    "show_on_canvas": ["widget", "node", "title", "items", "size"],
+    "place_node_card": ["node", "touches"],
+    "show_on_canvas": ["widget", "node", "title", "items", "width", "columns"],
     "add_widget": [
         "title",
         "icon",
@@ -54,7 +55,7 @@ TOOLS = {
     "remove_widget": ["widget"],
     "query": ["node", "descendants", "shape", "linked_to", "where", "limit", "group_by"],
     "recent_events": ["node", "before", "limit"],
-    "post_message": ["node", "text", "source", "kind", "reply_to"],
+    "post_message": ["node", "text", "source", "kind", "reply_to", "refs", "widget", "gap"],
     "report_gap": ["asked_for", "missing", "node"],
     "request_delete": ["target_type", "target_id", "reason", "source"],
 }
@@ -107,6 +108,11 @@ def test_new_routes_never_500():
         ("patch", "/api/placements/{id}"),
         ("patch", "/api/sections/{id}"),
         ("delete", "/api/sections/{id}"),
+        # G3.5a-2: seen, the General thread, placing a widget, keeping a section.
+        ("post", "/api/nodes/{id}/seen"),
+        ("get", "/api/spaces/{id}/thread"),
+        ("post", "/api/widgets/{id}/place"),
+        ("post", "/api/sections/{id}/keep"),
         ("delete", "/api/widgets/{id}"),
     ]
     rng = random.Random(11)

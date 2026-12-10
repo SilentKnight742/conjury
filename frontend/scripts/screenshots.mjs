@@ -1,30 +1,35 @@
-// G3 screenshots (not part of CI). Every screen shows real data: the scripted
-// lumen run (backend/scripts/demo_lumen.py) played through Conjury's real MCP
-// tools. It is a script, not a real agent.
+// G3.5a screenshots (not part of CI). Every screen shows real data: the
+// scripted lumen run (backend/scripts/demo_lumen.py) composing each space
+// from the blocks in docs/design/blocks.md through Conjury's real MCP
+// tools. It is a script, not a real agent. Each shot is named after the
+// design screen it reproduces (docs/design/screens.md).
 //
 //   cd backend && uv run python scripts/demo_lumen.py --db /tmp/demo.db \
-//     --stages brief,connected,questions,answered,outline,approved,building,pick,done,no_agent,disconnected \
-//     > /tmp/spaces.json
+//     --stages root,area,empty,contribute,placed,explain,wrapper,no_agent > /tmp/spaces.json
 //   CONJURY_DB=/tmp/demo.db CONJURY_AGENT_PRESENCE_S=86400 make dev-backend   # and: npm run dev
-//   node scripts/screenshots.mjs --spaces /tmp/spaces.json --out ../docs/screenshots/g3
+//   node scripts/screenshots.mjs --spaces /tmp/spaces.json --db /tmp/demo.db --out ../docs/screenshots/g35a
+//
+// The live-line shots (C3*) play the "working" stage into the same database
+// while the page watches (--db; skip them with --only).
 //
 // CONJURY_AGENT_PRESENCE_S keeps the scripted agent "connected" while the
-// shots are taken. Set CHROMIUM_PATH to use a system Chromium. Connection
-// tokens are masked before any shot.
+// shots are taken. Set CHROMIUM_PATH to use a system Chromium.
 import { chromium } from '@playwright/test'
+import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const { values: a } = parseArgs({
   options: {
     base: { type: 'string', default: 'http://localhost:5173' },
-    out: { type: 'string', default: '../docs/screenshots/g3' },
+    out: { type: 'string', default: '../docs/screenshots/g35a' },
     spaces: { type: 'string' },
+    db: { type: 'string' },
     only: { type: 'string' },
   },
 })
-const run = JSON.parse(readFileSync(a.spaces, 'utf8'))
+const run = JSON.parse(readFileSync(a.spaces, 'utf8').trim().split('\n').pop())
 const S = run.spaces
 mkdirSync(a.out, { recursive: true })
 
@@ -39,138 +44,158 @@ await ctx.addInitScript((visitor) => {
 }, run.visitor)
 const page = await ctx.newPage()
 
-const maskTokens = () =>
-  page.evaluate(() => {
-    for (const el of document.querySelectorAll('.copy-field'))
-      el.textContent = el.textContent.replace(/cj_[A-Za-z0-9_-]+/g, 'cj_••••••••••••')
-  })
+const want = (name) => !a.only || a.only.split(',').some((o) => name.includes(o))
 const shot = async (name) => {
-  if (a.only && !a.only.split(',').includes(name)) return
-  await page.waitForTimeout(900) // let transitions and the stream settle
-  await maskTokens()
+  await page.waitForTimeout(700) // let swaps, measurements and the stream settle
   const file = join(a.out, `${name}.png`)
   await page.screenshot({ path: file })
   console.log(file)
 }
 const go = async (path) => {
   await page.goto(a.base + path)
-  await page.waitForSelector('.topbar')
-  await page.waitForTimeout(600)
+  await page.waitForSelector('.cj-landing')
+  await page.waitForTimeout(500)
 }
-const card = (title) => page.locator('.node-card', { hasText: title }).locator('.compact')
-const nodeId = async (space, title) => {
+const ids = async (space, node = space) => {
   const res = await page.evaluate(
-    async ([s, v]) => (await fetch(`/api/nodes/${s}/canvas`, { headers: { 'X-Conjury-Visitor': v } })).json(),
-    [space, run.visitor],
+    async ([n, v]) => (await fetch(`/api/nodes/${n}/layer`, { headers: { 'X-Conjury-Visitor': v } })).json(),
+    [node, run.visitor],
   )
-  return res.children.find((c) => c.title === title).id
+  return Object.fromEntries(res.children.map((c) => [c.title, c.id]))
+}
+const at = (space, node, q = '') => `/spaces/${space}${node && node !== space ? `/at/${node}` : ''}${q}`
+
+await page.goto(a.base + '/')
+const areas = await ids(S.area)
+const py = areas['Python bindings']
+const goBind = areas['Go bindings']
+const widgets = async (node) =>
+  page.evaluate(
+    async ([n, v]) => (await fetch(`/api/nodes/${n}/layer/widgets`, { headers: { 'X-Conjury-Visitor': v } })).json(),
+    [node, run.visitor],
+  )
+const wid = async (node, title) => (await widgets(node)).right.find((w) => w.title === title).id
+const placedPy = (await ids(S.placed))['Python bindings']
+const explainPy = (await ids(S.explain))['Python bindings']
+const contribPy = (await ids(S.contribute))['Python bindings']
+const issuesC = await wid(S.contribute, 'Issues')
+const issuesP = await wid(S.placed, 'Issues')
+const ciP = await wid(S.placed, 'CI')
+const explainer = await wid(explainPy, 'Explainer')
+const prs = await wid(explainPy, 'Open PRs on cursor.rs')
+void placedPy
+const emptyPy = (await ids(S.empty))['Python bindings']
+const examples = (await ids(S.empty, emptyPy)).Examples
+const noAgentPy = (await ids(S.no_agent))['Python bindings']
+
+const shots = [
+  ['36-nav-N1Root', at(S.area, S.area)],
+  ['37-nav-N1RootFar', at(S.area, S.area, '?cam=far')],
+  ['38-nav-N2Py', at(S.area, py)],
+  ['39-nav-N2PyMid', at(S.area, py, '?cam=mid')],
+  ['40-nav-N2PyFar', at(S.area, py, '?cam=far')],
+  ['41-nav-N3MmWhole', at(S.area, py, '?cam=mid'), 1],
+  ['42-nav-N3MmHalf', at(S.area, py, '?cam=mid'), 2],
+  ['43-nav-N3MmNear', at(S.area, py, '?cam=mid'), 3.5],
+  ['44-nav-N4MapCanvas', at(S.area, py, '?map=canvas')],
+  ['45-nav-N5MapMap', at(S.area, py, '?map=map')],
+  ['46-nav-N5RootMap', at(S.area, S.area, '?map=map')],
+  ['30-task-S1NoAgent', at(S.no_agent, noAgentPy)],
+  ['33-task-S4Empty', at(S.empty, examples)],
+  ['34-task-S5Fog', at(S.area, goBind)],
+]
+// Checkpoint 2: widgets, the thread, writing (each with what to do first).
+const click = (sel) => async () => page.locator(sel).first().click()
+const shots2 = [
+  ['01-widgets-W1Issues', at(S.contribute, S.contribute, `?widget=${issuesC}`), click('.cj-chips .cj-chip:nth-child(2)')],
+  ['02-widgets-W1Placed', at(S.placed, S.placed, `?widget=${issuesP}`), click('.cj-flyout-foot .cj-btn')],
+  ['03-widgets-W2CI', at(S.placed, S.placed, `?widget=${ciP}`), click('.cj-flyout-foot .cj-btn')],
+  ['09-widgets-W4Explain', at(S.explain, explainPy, `?widget=${explainer}`)],
+  ['04-widgets-W5Reply', at(S.explain, explainPy, '?thread=1'), async () => page.locator('.cj-thread .cj-msgcard').nth(1).scrollIntoViewIfNeeded()],
+  ['05-widgets-W5Output', at(S.explain, explainPy, `?widget=${prs}`)],
+  ['06-widgets-W5Nope', at(S.explain, explainPy, '?thread=1')],
+  ['10-widgets-W6Remove', at(S.placed, S.placed, `?widget=${issuesP}`), async () => {
+    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name: 'Remove widget' }).click()
+  }],
+  ['12-chat-C1Idle', at(S.area, py)],
+  ['13-chat-C2Thread', at(S.area, py, '?thread=1'), async () => page.locator('.cj-marker').nth(1).hover()],
+  // The peek: the explain stage has the issues and PRs, so cursor.rs has chips.
+  ['14-chat-C2PeekLeft', at(S.explain, explainPy, '?thread=1&peek=2')],
+  ['15-chat-C2PeekRight', at(S.explain, explainPy, '?thread=1&peek=1')],
+  ['15b-chat-C2PeekChip', at(S.explain, explainPy, '?thread=1&peek=2'), async () => {
+    await page.locator('.cj-relchip').first().hover()
+    await page.waitForTimeout(300)
+  }],
+  ['15c-chat-C2PeekRelated', at(S.explain, explainPy, '?thread=1&peek=2'), click('.cj-relchip')],
+  ['15d-chat-C2Peek-1280', at(S.explain, explainPy, '?thread=1&peek=2'), async () => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.waitForTimeout(600)
+  }],
+  ['21-chat-C4Writing', at(S.area, py), async () => {
+    await page.locator('.cj-dock-input').click()
+    await page.locator('.cj-obj[data-block="file"]').first().click()
+    await page.locator('.cj-dock-input').click()
+    await page.keyboard.type('why does fetchmany ignore size? see @cur')
+  }],
+  ['20-chat-TFlow-step01', at(S.contribute, S.contribute, '?thread=1')],
+  ['20-chat-TFlow-step02', at(S.contribute, contribPy, '?thread=1')],
+]
+for (const [name, path, before] of shots2) {
+  if (!want(name)) continue
+  await go(path)
+  if (before) await before()
+  await shot(name)
+  await page.setViewportSize({ width: 1440, height: 900 })
 }
 
-// 01 new space
-await go('/new')
-await page.locator('textarea').fill(
-  'I want to make my first contribution to lumen. I know Python well and a bit of Rust. Find me something I can finish in a weekend, ideally in the Python bindings or the docs, and help me understand the code around it.',
-)
-await page.locator('.field input').fill('github.com/lumen-db/lumen')
-await shot('01-new-space')
-await go(`/spaces/${S.brief}`)
-await page.getByRole('button', { name: 'New connection' }).click()
-await page.waitForSelector('.copy-field')
-await shot('01-connect-token')
-await go(`/spaces/${S.connected}`)
-await shot('01-new-space-connected')
+// The live line: play "working" into the database while the page watches.
+if (a.db && ['C3', 'S6'].some((x) => want(x))) {
+  const backend = resolve('..', 'backend')
+  const demo = spawn('uv', ['run', 'python', 'scripts/demo_lumen.py', '--db', a.db, '--stages', 'working', '--pace', '1.4', '--start-delay', '6'], {
+    cwd: backend,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const first = await new Promise((ok) => demo.stdout.once('data', (d) => ok(JSON.parse(String(d).split('\n')[0]))))
+  await go(at(first.space, first.node))
+  await page.waitForSelector('.cj-liveline', { timeout: 30000 })
+  await page.waitForTimeout(900)
+  if (want('C3Working')) await shot('16-chat-C3Working')
+  const before = await page.locator('.cj-world').getAttribute('style')
+  await page.getByRole('button', { name: 'Follow' }).click()
+  // Following holds the camera on the next change: wait until it has moved there.
+  await page
+    .waitForFunction((b) => document.querySelector('.cj-world')?.getAttribute('style') !== b, before, { timeout: 15000 })
+    .catch(() => undefined)
+  await page.waitForTimeout(900)
+  if (want('C3Follow')) await shot('17-chat-C3Follow')
+  await page.waitForSelector('.cj-countdown', { timeout: 40000 })
+  await page.waitForTimeout(500)
+  if (want('C3FollowTo')) await shot('18-chat-C3FollowTo')
+  await page.waitForURL(/at\//, { timeout: 10000 }).catch(() => undefined)
+  await page.waitForTimeout(1500)
+  await page.mouse.move(700, 500)
+  await page.mouse.wheel(0, 120)
+  await page.waitForTimeout(600)
+  if (want('C3FollowPaused')) await shot('19-chat-C3FollowPaused')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.waitForTimeout(800)
+  if (want('S6Narrow')) await shot('35-task-S6Narrow')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  demo.kill()
+}
 
-// 02 questions
-await go(`/spaces/${S.questions}`)
-await page.getByRole('radio', { name: 'Yes' }).click()
-await shot('02-questions')
-await go(`/spaces/${S.answered}`)
-await shot('02-questions-answered')
-
-// 03 outline
-await go(`/spaces/${S.outline}`)
-await shot('03-outline')
-const row = (title) => page.locator('.outline-row').filter({ has: page.locator('.outline-title', { hasText: new RegExp(`^${title}`) }) })
-await row('Candidate issues').getByRole('button', { name: 'Remove' }).click()
-await row('Python bindings').getByRole('button', { name: 'Add a note' }).click()
-await page.getByLabel('Note on Python bindings').fill('Also point me to the docs pages about cursors')
-await page.getByLabel('Note on Python bindings').press('Enter')
-await shot('03-outline-edited')
-await go(`/spaces/${S.approved}`)
-await shot('03-outline-approved')
-
-// 04 live build
-await go(`/spaces/${S.building}`)
-await shot('04-build-early')
-await go(`/spaces/${S.pick}`)
-await shot('04-build-pick')
-await go(`/spaces/${S.done}`)
-await page.getByRole('button', { name: /Open Activity/ }).click()
-await shot('04-build-done')
-await page.getByRole('button', { name: 'Minimise Activity' }).click()
-
-// 05 root, 06 preview
-await go(`/spaces/${S.done}`)
-await shot('05-root')
-await card('My issue').click()
-await shot('06-preview')
-await page.keyboard.press('Escape')
-await page.waitForTimeout(500)
-await card('Getting started').click()
-await shot('06-preview-getting-started')
-await go(`/spaces/${S.no_agent}`)
-await card('My issue').click()
-await shot('06-preview-no-agent')
-
-// 07 inside My issue, and a record window
-const mine = await nodeId(S.done, 'My issue')
-await go(`/spaces/${S.done}/nodes/${mine}`)
-await page.waitForSelector('.widget')
-await shot('07-inside-my-issue')
-await page.locator('.row', { hasText: 'bindings/python/src/cursor.rs' }).click()
-await page.waitForSelector('.excerpt')
-await shot('07-record-cursor-rs')
-
-// 08 working on it: plan ticks by you and Claude Code, and Activity in My issue
-const working = await nodeId(S.working, 'My issue')
-await go(`/spaces/${S.working}/nodes/${working}`)
-await page.getByRole('button', { name: /Open Activity/ }).click()
-await shot('08-working')
-
-// 09 asking for more: an outline addition in the root chat
-await go(`/spaces/${S.more}`)
-await shot('09-ask-for-more')
-await go(`/spaces/${S.more_approved}`)
-await page.getByRole('button', { name: 'Open Chat' }).click()
-await shot('09-ask-for-more-approved')
-
-// 10 developer screens and states
-await go(`/spaces/${S.working}/dev/gaps`)
-await shot('10a-gaps')
-await page.locator('.dev-table tbody tr').nth(2).click()
-await shot('10a-gaps-open')
-await go(`/spaces/${S.refused}/dev/events`)
-await shot('10b-events')
-await page.getByLabel('Only refused').check()
-await page.locator('.dev-table tbody tr.is-refused').first().click()
-await shot('10b-events-open')
-await go(`/spaces/${S.no_agent}`)
-await shot('10c-no-agent')
-await go(`/spaces/${S.disconnected}`)
-await shot('10d-disconnected')
-await go(`/spaces/${S.refused}`)
-await shot('10e-write-refused')
-const empty = await nodeId(S.more_approved, 'Node bindings')
-await go(`/spaces/${S.more_approved}/nodes/${empty}`)
-await shot('10f-empty-node')
-
-// Undesigned screens (docs/design/undesigned.md)
-await go('/')
-await shot('u-home')
-await go(`/spaces/${S.working}`)
-await shot('u-delete-request')
-const cand = await nodeId(S.working, 'Candidate issues')
-await go(`/spaces/${S.working}/nodes/${cand}`)
-await shot('u-table-view')
+for (const [name, path, mm] of shots) {
+  if (!want(name)) continue
+  await go(path)
+  if (mm && mm > 1) {
+    // The minimap's own zoom: scroll over its middle.
+    const box = await page.locator('.cj-minimap-svg').boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    const steps = Math.round(Math.log(mm) / 0.2)
+    for (let i = 0; i < steps; i++) await page.mouse.wheel(0, -100)
+  }
+  await shot(name)
+}
 
 await browser.close()

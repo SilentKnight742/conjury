@@ -148,22 +148,16 @@ class Unlink(_Op):
     link: IdOrRef
 
 
-# What a canvas object can be drawn as (docs/design/rules.md section 6).
-CANVAS_VIEWS = (
-    "card",
-    "flow",
-    "command",
-    "node",
-    "file",
-    "excerpt",
-    "outside",
-    "stub",
-    "code",
-    "list",
-)
-CanvasView = Literal[
-    "card", "flow", "command", "node", "file", "excerpt", "outside", "stub", "code", "list"
-]
+# A canvas object's block (docs/design/blocks.md): which block draws it. Mods
+# register their blocks; the store checks the key and the block's fields.
+BlockKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
+# The footer of an object that isn't code: which widget made it.
+MadeBy = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+SECTION_MAX_OBJECTS = 12
+SECTION_MIN_W, SECTION_MAX_W = 240, 2400
+COLUMNS_MAX = 6
+# The narrowest an object may be: (width - 32 - (columns - 1) * 12) / columns.
+OBJECT_MIN_W = 180
 
 
 class Place(_Op):
@@ -171,40 +165,82 @@ class Place(_Op):
     ref: NewRef | None = None
     canvas: IdOrRef
     target: Endpoint
-    x: Coord
-    y: Coord
+    # A node on its parent's map (no section). Canvas objects (with a section)
+    # have no coordinates: the app lays them out in order.
+    x: Coord = 0
+    y: Coord = 0
     w: Size = 300
     h: Size = 96
     layer: Annotated[int, Field(ge=0, le=1000, strict=True)] = 0
     # G3's free-text section name (the G3 frame only; replaced by section_id).
     section: Annotated[str, StringConstraints(max_length=80)] | None = None
-    # A canvas object: a node or record shown in a section of `canvas`, with a
-    # view; x and y are relative to the section.
+    # A canvas object: a node or record shown in a section of `canvas`, drawn
+    # by `view` (a block key), with `made_by` as its footer.
     section_id: IdOrRef | None = None
-    view: CanvasView | None = None
+    view: BlockKey | None = None
+    made_by: MadeBy | None = None
+
+
+class PlaceNodeCard(_Op):
+    """A child node's card on its parent's canvas, beside the sections it
+    touches (drawn with dashed connectors to them)."""
+
+    op: Literal["place_node_card"]
+    canvas: IdOrRef
+    node: IdOrRef
+    touches: list[IdOrRef] = Field(default_factory=list, max_length=6)
 
 
 class CreateSection(_Op):
-    """A dotted region on a node's canvas. Its size is fixed when it is made;
+    """A dotted region on a node's canvas, stored as intent: its width and
+    columns, and the section it comes `after` (growth pushes the sections
+    below down). The app lays it out; only the person moves or sizes it.
     `temporary` sections (a widget's result) go when their widget does."""
 
     op: Literal["create_section"]
     ref: NewRef | None = None
     canvas: IdOrRef
     title: Title
-    x: Coord
-    y: Coord
-    w: Size
-    h: Size
+    # What made it: "Files widget · 9 files", "Explainer · how the areas fit".
+    sub: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    width: Annotated[int, Field(ge=SECTION_MIN_W, le=SECTION_MAX_W, strict=True)] = 820
+    columns: Annotated[int, Field(ge=1, le=COLUMNS_MAX, strict=True)] = 2
+    after: IdOrRef | None = None
     temporary: bool = False
     widget: IdOrRef | None = None
 
+    @model_validator(mode="after")
+    def _columns_fit(self):
+        if (self.width - 32 - (self.columns - 1) * 12) / self.columns < OBJECT_MIN_W:
+            raise ValueError(f"{self.columns} columns don't fit in {self.width} px")
+        return self
+
 
 class MoveSection(_Op):
+    """The person moved a section (x, y), or sized it (w, h), or pressed Grow
+    to fit (grow: drop their size)."""
+
     op: Literal["move_section"]
     section: IdOrRef
-    x: Coord
-    y: Coord
+    x: Coord | None = None
+    y: Coord | None = None
+    w: Annotated[int, Field(ge=SECTION_MIN_W, le=20_000, strict=True)] | None = None
+    h: Annotated[int, Field(ge=60, le=100_000, strict=True)] | None = None
+    grow: bool = False
+    # Keep on canvas: a temporary section becomes a lasting one.
+    keep: bool = False
+
+    @model_validator(mode="after")
+    def _one_change(self):
+        moved = (self.x is None) != (self.y is None)
+        sized = (self.w is None) != (self.h is None)
+        if moved or sized:
+            raise ValueError("x and y come together, and so do w and h")
+        if self.x is None and self.w is None and not self.grow and not self.keep:
+            raise ValueError("move (x, y), size (w, h), grow or keep")
+        if self.grow and self.w is not None:
+            raise ValueError("grow drops your size; don't give one")
+        return self
 
 
 class DeleteSection(_Op):
@@ -274,6 +310,11 @@ class WidgetConfig(_Op):
     code: SlotName | None = None  # a code excerpt (record window)
     hot_line: SlotName | None = None  # the excerpt line that matters
     quote: SlotName | None = None  # a quoted outside line (card)
+    # The flyout's filter chips: one per value of this slot (comma-separated
+    # values count once each), plus "All".
+    filter: SlotName | None = None
+    # A widget built in the chat: the tested blocks it is made from.
+    made_from: list[Label] | None = Field(default=None, max_length=8)
 
 
 # A widget's rail icon: one of these names, drawn by the app (never a URL or
@@ -391,6 +432,7 @@ Operation = Annotated[
     | Link
     | Unlink
     | Place
+    | PlaceNodeCard
     | Unplace
     | CreateSection
     | MoveSection

@@ -1,0 +1,123 @@
+/**
+ * The block renderer: every block in docs/design/blocks.md this slice draws
+ * has a renderer, an unknown block says "Not possible yet", and every field
+ * from GitHub or the agent renders as text: no raw HTML, no images, links
+ * show their real URL, nothing is fetched or executed.
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { CanvasObject, Fields, LayerView } from '../api/types'
+
+const HOSTILE = [
+  '<img src="https://evil.example/x.png" onerror="window.__pwned=1">',
+  '<script>window.__pwned=1</script><b>bold</b>',
+  '![tracker](https://evil.example/pixel.png)',
+  '[click me](javascript:window.__pwned=1)',
+  'javascript:window.__pwned=1',
+  '<a href="javascript:window.__pwned=1">x</a> https://example.com/real?a=1',
+].join(' ')
+
+const layer: LayerView = {
+  node: {
+    id: 1, title: HOSTILE, kind: 'code.repo', explored: 'mapped', short: HOSTILE, summary: null, count: 1,
+    count_unit: HOSTILE, signal: null, signals: 0, badges: [], inside: { count: 1, label: HOSTILE },
+  },
+  trail: [{ id: 1, title: HOSTILE, kind: 'code.repo' }],
+  depth: 1,
+  children: [
+    {
+      id: 2, title: HOSTILE, kind: 'code.area', explored: 'light', short: HOSTILE, summary: null, count: 3,
+      count_unit: HOSTILE, signal: 'act_now', signals: 1, badges: [{ label: HOSTILE, tone: 'act_now' }],
+      inside: { count: 0, label: null }, contents: [HOSTILE],
+    },
+  ],
+  edges: [],
+  stubs: [],
+  now: 0,
+}
+const fake = vi.hoisted(() => ({ layer: vi.fn() }))
+vi.mock('../api/client', () => ({ api: fake }))
+fake.layer.mockImplementation(async () => layer)
+
+import { BLOCKS, LATER_BLOCKS, blockFor } from './registry'
+
+const fields = (slots: string[]): Fields =>
+  Object.fromEntries(slots.map((s) => [s, { value: s === 'number' || s === 'progress' || s === 'start_line' || s === 'failing_issue' ? 3 : s === 'height' ? 64 : HOSTILE, mark: 'outside', source: 'github:x' }]))
+
+const ALL_SLOTS = [
+  'name', 'title', 'path', 'kind', 'language', 'role', 'summary', 'code', 'detail', 'body', 'question',
+  'answer', 'number', 'description', 'where', 'rows', 'meta', 'progress', 'handle', 'text', 'sha', 'what',
+  'who', 'when', 'start_line', 'marks', 'jobs', 'runs', 'live', 'failing', 'failing_issue',
+]
+
+const obj = (block: string): CanvasObject => ({
+  id: 7,
+  block,
+  target: { type: block === 'map' ? 'node' : 'record', id: 1 },
+  made_by: HOSTILE,
+  tags: [{ widget: 1, record: 2, tag: HOSTILE, tainted: true }],
+  fresh: null,
+  fields: fields(block === 'fog' ? ['height'] : ALL_SLOTS),
+  signal: { tone: 'fail', label: HOSTILE, tainted: true },
+})
+
+afterEach(cleanup)
+
+function renderBlock(block: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const Block = blockFor(block).render
+  return render(
+    <QueryClientProvider client={qc}>
+      <div><Block obj={obj(block)} ctx={{ now: 0, onEnter: () => undefined, onFullMap: () => undefined }} /></div>
+    </QueryClientProvider>,
+  )
+}
+
+describe('the block registry', () => {
+  it('draws every block of blocks.md in this slice, and says what waits', () => {
+    expect(Object.keys(BLOCKS).sort()).toEqual(
+      ['ci', 'code', 'codefile', 'command', 'commit', 'excerpt', 'explanation', 'file', 'fog', 'issue', 'list', 'map', 'note', 'person', 'step', 'tracker'].sort(),
+    )
+    for (const later of LATER_BLOCKS) expect(BLOCKS[later]).toBeUndefined()
+  })
+
+  it('says "Not possible yet" for a block it does not have', () => {
+    const { container } = renderBlock('gantt')
+    expect(container.textContent).toContain('Not possible yet')
+    expect(container.textContent).toContain('gantt')
+  })
+
+  it('estimates a height for every block before it is measured', () => {
+    for (const key of Object.keys(BLOCKS)) expect(BLOCKS[key].estimate(obj(key))).toBeGreaterThan(0)
+  })
+})
+
+describe('hostile content', () => {
+  it.each([...Object.keys(BLOCKS), 'gantt'])('%s renders it as text: nothing fetched or run', async (block) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const w = window as unknown as { __pwned?: number }
+    delete w.__pwned
+    const { container, findAllByText } = renderBlock(block)
+    if (block === 'map') await findAllByText(/evil\.example/)
+    // No element came from the content: no images, scripts, bold, iframes.
+    expect(container.querySelector('img, script, iframe, object, embed, b, svg image')).toBeNull()
+    // The only links are plain http(s) URLs, showing the URL itself.
+    for (const a of container.querySelectorAll('a')) {
+      expect(a.getAttribute('href')).toMatch(/^https?:\/\//)
+      expect(a.textContent).toBe(a.getAttribute('href'))
+      expect(a.getAttribute('rel')).toContain('noreferrer')
+    }
+    // No element carries a script: no on* handler, no javascript: URL.
+    for (const el of container.querySelectorAll('*'))
+      for (const attr of el.attributes) {
+        expect(attr.name.startsWith('on')).toBe(false)
+        expect(attr.value.trim().toLowerCase().startsWith('javascript:')).toBe(false)
+      }
+    // The hostile markup is still there, as visible characters.
+    if (block !== 'fog' && block !== 'gantt') expect(container.textContent).toContain('<img src=')
+    expect(w.__pwned).toBeUndefined()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    fetchSpy.mockRestore()
+  })
+})

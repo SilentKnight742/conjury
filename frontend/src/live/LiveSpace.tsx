@@ -78,8 +78,10 @@ export function LiveSpace({ space, children }: { space: number; children: ReactN
         if (pending.current === null)
           pending.current = window.setTimeout(() => {
             pending.current = null
+            // Layer queries are keyed by node, not space: one page shows one
+            // space, so everything but the activity list refreshes.
             void qc.invalidateQueries({
-              predicate: (q) => q.queryKey[1] === space && q.queryKey[2] !== 'activity',
+              predicate: (q) => q.queryKey[2] !== 'activity' && q.queryKey[0] !== 'tree',
             })
           }, 50)
       },

@@ -44,6 +44,11 @@ SHAPES: list[tuple[str, dict[str, str], list[dict]]] = [
             # Short title for minimal cards ("Python"), and the layer's one line.
             {"name": "short", "kind": "text", "max_len": 40},
             {"name": "summary", "kind": "text", "max_len": 300},
+            # The landing card ("Start here"): what this layer is for, its
+            # core idea, and how it's used (2-3 lines each).
+            {"name": "purpose", "kind": "text", "max_len": 400},
+            {"name": "core_idea", "kind": "text", "max_len": 300},
+            {"name": "how_used", "kind": "text", "max_len": 300},
             # What is inside, as counted on GitHub: 23 files, 212 lines.
             {"name": "count", "kind": "number", "min": 0},
             {"name": "count_unit", "kind": "text", "max_len": 20},
@@ -54,6 +59,9 @@ SHAPES: list[tuple[str, dict[str, str], list[dict]]] = [
             {"name": "commits_30d", "kind": "number", "min": 0},
             {"name": "changed", "kind": "boolean"},
             {"name": "change_note", "kind": "text", "max_len": 200},
+            # A failing signal ("fuzz crash · pager") or a watch ("3.13 · 1 flaky").
+            {"name": "failing", "kind": "text", "max_len": 120},
+            {"name": "watch", "kind": "text", "max_len": 120},
             # When the activity and counts were read.
             {"name": "as_of", "kind": "datetime"},
         ],
@@ -172,9 +180,15 @@ SHAPES: list[tuple[str, dict[str, str], list[dict]]] = [
             {"name": "excerpt", "kind": "code"},
             {"name": "excerpt_start", "kind": "number", "min": 1},
             {"name": "hot_line", "kind": "number", "min": 1},
+            # The lines a thread or a question is about: "139,140" or "138-140".
+            {"name": "hot_lines", "kind": "text", "max_len": 100},
+            # A test file's latest results, one per line: "name · result · note".
+            {"name": "results", "kind": "text", "max_len": 2000},
             {"name": "reading", "kind": "text", "max_len": 1000},
             {"name": "changed_on_main", "kind": "boolean"},
             {"name": "change_note", "kind": "text", "max_len": 300},
+            {"name": "failing", "kind": "text", "max_len": 120},
+            {"name": "watch", "kind": "text", "max_len": 120},
             {"name": "url", "kind": "url"},
         ],
     ),
@@ -199,6 +213,81 @@ SHAPES: list[tuple[str, dict[str, str], list[dict]]] = [
             {"name": "done_note", "kind": "text", "max_len": 300},
             # Who does a step that leaves your machine.
             {"name": "who", "kind": "text", "max_len": 200},
+        ],
+    ),
+    (
+        "snippet",
+        {"one": "code card", "many": "code cards"},
+        [
+            # What the code shows: "a program using lumen".
+            {"name": "title", "kind": "text", "required": True, "max_len": 200},
+            {"name": "code", "kind": "code", "required": True},
+            {"name": "path", "kind": "text", "max_len": 500},
+            {"name": "start_line", "kind": "number", "min": 1},
+            # Explainer marks: "line:number" pairs, comma-separated ("141:1,143:2").
+            {"name": "marks", "kind": "text", "max_len": 200},
+        ],
+    ),
+    (
+        "ci_runs",
+        {"one": "CI runs", "many": "CI runs"},
+        [
+            # "main · latest runs"
+            {"name": "title", "kind": "text", "required": True, "max_len": 200},
+            {"name": "live", "kind": "text", "max_len": 60},
+            # Job labels, space-separated: "rs py js go fz bn wh".
+            {"name": "jobs", "kind": "text", "max_len": 100},
+            # One run per line: "sha · message · states · status"; states one
+            # letter per job: d done, f failing, w watch, r running, n not started.
+            {"name": "runs", "kind": "text", "required": True, "max_len": 3000},
+            {"name": "failing", "kind": "text", "max_len": 200},
+            {"name": "failing_issue", "kind": "number", "min": 1},
+        ],
+    ),
+    (
+        "explanation",
+        {"one": "explanation", "many": "explanations"},
+        [
+            {"name": "question", "kind": "text", "required": True, "max_len": 200},
+            {"name": "answer", "kind": "text", "required": True, "max_len": 600},
+        ],
+    ),
+    (
+        "step",
+        {"one": "step", "many": "steps"},
+        [
+            {"name": "number", "kind": "number", "required": True, "min": 1},
+            {"name": "title", "kind": "text", "required": True, "max_len": 120},
+            {"name": "description", "kind": "text", "max_len": 200},
+            {"name": "where", "kind": "text", "max_len": 300},
+        ],
+    ),
+    (
+        "list",
+        {"one": "list", "many": "lists"},
+        [
+            {"name": "title", "kind": "text", "required": True, "max_len": 200},
+            # One row per line: "label · value".
+            {"name": "rows", "kind": "text", "required": True, "max_len": 2000},
+        ],
+    ),
+    (
+        "tracker",
+        {"one": "tracker", "many": "trackers"},
+        [
+            {"name": "title", "kind": "text", "required": True, "max_len": 200},
+            {"name": "progress", "kind": "number", "min": 0, "max": 1},
+            {"name": "meta", "kind": "text", "max_len": 60},
+            # One row per line: "item · state" (state: done, open, blocked).
+            {"name": "rows", "kind": "text", "required": True, "max_len": 2000},
+        ],
+    ),
+    (
+        "person",
+        {"one": "person", "many": "people"},
+        [
+            {"name": "handle", "kind": "text", "required": True, "max_len": 100},
+            {"name": "role", "kind": "text", "required": True, "max_len": 200},
         ],
     ),
     (
@@ -237,6 +326,19 @@ LINK_KINDS = [
 ]
 
 RULES = [
+    *[
+        Rule(
+            f"code.{shape}_{sev}",
+            f"{MOD}.{shape}",
+            slot,
+            "truthy",
+            sev,
+            "{" + slot + "}",
+            description=f"Something here is {slot} (from CI or the tests).",
+        )
+        for shape in ("profile", "code_reference", "ci_runs")
+        for slot, sev in (("failing", "act_now"), ("watch", "watch"))
+    ],
     Rule(
         "code.maintainer_replied",
         f"{MOD}.issue",
@@ -284,8 +386,7 @@ RULES = [
         "changed_on_main",
         "truthy",
         "changed",
-        "{name} changed on main",
-        detail="{change_note}",
+        "changed {change_note}",
         description="A mapped file changed on the default branch.",
     ),
 ]
@@ -306,14 +407,56 @@ WIDGET_TEMPLATES = [
     {"layer_kind": "any", "block": "activity", "title": "Activity", "icon": "activity"},
 ]
 
-# How a record of each shape is drawn on the canvas when no view is given.
+# The canvas blocks (docs/design/blocks.md): which records or nodes each
+# draws, the fields it can't do without, and whether its footer says which
+# widget made it (made_by). Diffs, test runs, decision and task records come
+# with tasks (G3.5b); the Message block needs connectors (later).
+FILE = f"{MOD}.file"
+BLOCKS = {
+    "file": {"shapes": {f"{MOD}.code_reference"}, "node_kinds": {FILE}, "required": ["path"]},
+    "code": {"shapes": {f"{MOD}.snippet"}, "required": ["title", "code"]},
+    # A temporary section's single object: a file's lines with Explainer marks.
+    "codefile": {"shapes": {f"{MOD}.snippet"}, "required": ["path", "code", "start_line"]},
+    "ci": {"shapes": {f"{MOD}.ci_runs"}, "required": ["title", "runs"], "footer": True},
+    "command": {"shapes": {f"{MOD}.guide"}, "required": ["title", "detail"]},
+    "note": {"shapes": {f"{MOD}.note"}, "required": ["title"]},
+    "explanation": {
+        "shapes": {f"{MOD}.explanation"},
+        "required": ["question", "answer"],
+        "footer": True,
+    },
+    "step": {"shapes": {f"{MOD}.step"}, "required": ["number", "title"], "footer": True},
+    # An issue, or a pull request (same card: number, title, one line).
+    "issue": {
+        "shapes": {f"{MOD}.issue", f"{MOD}.pull_request"},
+        "required": ["number", "title"],
+        "footer": True,
+    },
+    "list": {"shapes": {f"{MOD}.list"}, "required": ["title", "rows"], "footer": True},
+    "tracker": {"shapes": {f"{MOD}.tracker"}, "required": ["title", "rows"], "footer": True},
+    "person": {"shapes": {f"{MOD}.person"}, "required": ["handle", "role"], "footer": True},
+    "excerpt": {"shapes": {f"{MOD}.excerpt"}, "required": ["title", "text"]},
+    "commit": {"shapes": {f"{MOD}.change"}, "required": ["when", "what"]},
+    # The layer's children and how they connect (the root's MAP object).
+    "map": {"node_kinds": {f"{MOD}.repo", f"{MOD}.area", f"{MOD}.part"}},
+}
+
+# The block that draws a record of each shape when none is named.
 DEFAULT_VIEWS = {
-    f"{MOD}.repository": "card",
-    f"{MOD}.flow": "flow",
+    f"{MOD}.code_reference": "file",
+    f"{MOD}.snippet": "code",
     f"{MOD}.guide": "command",
+    f"{MOD}.note": "note",
+    f"{MOD}.explanation": "explanation",
+    f"{MOD}.step": "step",
+    f"{MOD}.issue": "issue",
+    f"{MOD}.pull_request": "issue",
+    f"{MOD}.list": "list",
+    f"{MOD}.tracker": "tracker",
+    f"{MOD}.person": "person",
     f"{MOD}.excerpt": "excerpt",
-    f"{MOD}.outside": "outside",
-    f"{MOD}.code_reference": "code",
+    f"{MOD}.change": "commit",
+    f"{MOD}.ci_runs": "ci",
 }
 
 
@@ -330,3 +473,10 @@ def register(store: Store):
     store.change_shapes.add(CHANGE)
     store.widget_templates.extend(WIDGET_TEMPLATES)
     store.default_views.update(DEFAULT_VIEWS)
+    for key, block in BLOCKS.items():
+        store.blocks[key] = {
+            "shapes": set(block.get("shapes", ())),
+            "node_kinds": set(block.get("node_kinds", ())),
+            "required": list(block.get("required", ())),
+            "footer": bool(block.get("footer")),
+        }

@@ -20,7 +20,6 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from .. import layout as L
 from ..config import Settings
 from ..kernel import Refused, Store
 from ..kernel import ops as O
@@ -622,97 +621,57 @@ class Desk:
             raise DeskError(f"{what}.unknown", f"{what} {ident} is not in this space")
         return row
 
-    def _sections(self, canvas: int) -> list[L.Rect]:
-        return [
-            L.Rect(r["x"], r["y"], r["w"], r["h"])
-            for r in self.store._all("SELECT * FROM sections WHERE canvas_id = ?", (canvas,))
-        ]
-
-    def _view_for(self, target: O.Endpoint, view: str | None) -> str:
-        if view is not None:
-            return view
-        if target.type == "node":
-            row = self.store._one("SELECT kind FROM nodes WHERE id = ?", (target.id,))
-            return "file" if row and row["kind"].endswith(".file") else "node"
-        row = self.store._one(
-            """SELECT s.mod || '.' || s.name AS k FROM records r
-               JOIN shapes s ON s.id = r.shape_id WHERE r.id = ?""",
-            (target.id,),
-        )
-        return self.store.default_views.get(row["k"], "card") if row else "card"
-
-    def _objects(
-        self, canvas: int, section: int | str, box: L.Rect, taken: list[L.Rect], items: list[dict]
-    ) -> list:
+    def _objects(self, canvas: int, section: int | str, items: list[dict]) -> list:
         ops = []
         for i, item in enumerate(items):
             target = O.Endpoint(**item["target"])
             if target.type not in ("node", "record"):
                 raise DeskError("canvas.target", f"item {i}: a canvas object is a node or a record")
-            view = self._view_for(target, item.get("view"))
-            spot = L.place_object(box, taken, view)
-            if spot is None:
-                raise DeskError(
-                    "section.full",
-                    f"item {i} ({view}) does not fit; make another section or a larger one",
-                )
-            taken.append(spot)
             ops.append(
                 O.Place(
                     op="place",
                     canvas=canvas,
                     target=target,
-                    x=spot.x,
-                    y=spot.y,
-                    w=spot.w,
-                    h=spot.h,
                     section_id=section,
-                    view=view,
+                    view=item.get("block"),
+                    made_by=item.get("made_by"),
                 )
             )
         return ops
 
-    def create_section(self, conn: Connection, node: int, title: str, size: str) -> dict:
+    def create_section(self, conn: Connection, node: int, spec: dict) -> dict:
+        """A section, stored as intent (title, sub, width, columns, after); the
+        app lays it out."""
         self._in_space(conn, "nodes", node, "node")
-        box = L.place_section(self._sections(node), size)
-        op = O.CreateSection(
-            op="create_section", canvas=node, title=title, x=box.x, y=box.y, w=box.w, h=box.h
-        )
+        op = O.CreateSection(op="create_section", canvas=node, **spec)
         return self._apply(conn, [op])
 
     def add_to_canvas(self, conn: Connection, section: int, items: list[dict]) -> dict:
         row = self._in_space(conn, "sections", section, "section")
-        box = L.Rect(row["x"], row["y"], row["w"], row["h"])
-        taken = [
-            L.Rect(p["x"], p["y"], p["w"], p["h"])
-            for p in self.store._all("SELECT * FROM placements WHERE section_id = ?", (section,))
-        ]
-        ops = self._objects(row["canvas_id"], section, box, taken, items)
-        return self._apply(conn, ops)
+        return self._apply(conn, self._objects(row["canvas_id"], section, items))
+
+    def place_node_card(self, conn: Connection, node: int, touches: list[int]) -> dict:
+        row = self._in_space(conn, "nodes", node, "node")
+        if row["parent_id"] is None:
+            raise DeskError("node_card.root", "the root has no parent canvas")
+        op = O.PlaceNodeCard(
+            op="place_node_card", canvas=row["parent_id"], node=node, touches=touches
+        )
+        return self._apply(conn, [op])
 
     def show_on_canvas(
-        self, conn: Connection, widget: int, node: int, title: str, size: str, items: list[dict]
+        self, conn: Connection, widget: int, node: int, spec: dict, items: list[dict]
     ) -> dict:
         """A widget's result as a temporary section in focus on `node`'s canvas;
         it goes when the widget does (or when the person dismisses it)."""
         self._in_space(conn, "widgets", widget, "widget")
         self._in_space(conn, "nodes", node, "node")
-        box = L.place_temporary(self._sections(node), size)
         ops: list = [
             O.CreateSection(
-                op="create_section",
-                ref="s",
-                canvas=node,
-                title=title,
-                x=box.x,
-                y=box.y,
-                w=box.w,
-                h=box.h,
-                temporary=True,
-                widget=widget,
+                op="create_section", ref="s", canvas=node, temporary=True, widget=widget, **spec
             )
         ]
-        ops += self._objects(node, "$s", box, [], items)
+        ops += self._objects(node, "$s", items)
         return self._apply(conn, ops)
 
     def add_widget(self, conn: Connection, spec: dict) -> dict:
@@ -766,6 +725,20 @@ class Desk:
             "next_before": page["next_before"],
         }
 
+    def _refs(self, space_id: int, refs: list[int] | None) -> str | None:
+        """Canvas objects a message refers to: placements in this space."""
+        if not refs:
+            return None
+        for r in refs:
+            row = self.store._one(
+                """SELECT id FROM placements WHERE id = ? AND space_id = ?
+                   AND section_id IS NOT NULL""",
+                (r, space_id),
+            )
+            if row is None:
+                raise DeskError("message.refs", f"{r} is not an object on a canvas in this space")
+        return json.dumps(list(dict.fromkeys(refs))[:12])
+
     def post_message(
         self,
         conn: Connection,
@@ -774,10 +747,19 @@ class Desk:
         kind: str,
         reply_to: int | None,
         source: str,
+        refs: list[int] | None = None,
+        widget: int | None = None,
+        gap: int | None = None,
     ) -> dict:
         self.connections.spend(conn, "messages")
         if reply_to is not None:
             self._record_in(conn.space_id, reply_to, S.MESSAGE)
+        if widget is not None:
+            self._in_space(conn, "widgets", widget, "widget")
+        if gap is not None:
+            self._record_in(conn.space_id, gap, S.GAP)
+        cells = {"text": text, "kind": kind, "reply_to": reply_to}
+        cells |= {"refs": self._refs(conn.space_id, refs), "widget": widget, "gap": gap}
         event = self._apply(
             conn,
             [
@@ -785,7 +767,7 @@ class Desk:
                     op="create_record",
                     node=node,
                     shape=S.MESSAGE,
-                    cells={"text": text, "kind": kind, "reply_to": reply_to},
+                    cells=cells,
                     source=source,
                 )
             ],
@@ -1090,10 +1072,13 @@ class Desk:
             )
         return out
 
-    def send_message(self, user: str, node_id: int, text: str) -> dict:
+    def send_message(
+        self, user: str, node_id: int, text: str, refs: list[int] | None = None
+    ) -> dict:
         space_id = self.store.space_of("node", node_id, user)
         if not self.connections.presence(space_id)["connected"]:
             raise AgentOffline()
+        attached = self._refs(space_id, refs)
         event = self.store.apply(
             user,
             space_id,
@@ -1102,7 +1087,7 @@ class Desk:
                     op="create_record",
                     node=node_id,
                     shape=S.MESSAGE,
-                    cells={"text": text, "kind": "user"},
+                    cells={"text": text, "kind": "user", "refs": attached},
                 )
             ],
         )
