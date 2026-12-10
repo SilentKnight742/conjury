@@ -293,3 +293,93 @@ def test_resource_widget_lives_with_its_resource(agent):
         "record",
         rec,
     )
+
+
+def test_the_general_thread_refers_to_canvas_objects(agent):
+    nodes = mapped(agent)
+    py = nodes["Python bindings"]
+    s = agent.call("create_section", node=py, title="Notes")["created"][0]
+    note = agent.call(
+        "create_record",
+        node=py,
+        shape="code.note",
+        cells={"title": "<img src=x onerror=alert(1)>"},
+        source="self",
+    )["created"][0]
+    placed = agent.call(
+        "add_to_canvas", section=s, items=[{"target": {"type": "record", "id": note}}]
+    )["created"][0]
+    msg = ask(agent, "where do rows come from?")
+    w = agent.call("add_widget", binding={"records": [note]}, **ISSUES)["created"][0]
+    reply = agent.call(
+        "post_message",
+        node=py,
+        text="From the cursor.",
+        source="self",
+        reply_to=msg,
+        refs=[placed, placed],
+        widget=w,
+    )
+    assert "message.refs" in agent.fails(
+        "post_message", node=py, text="x", source="self", refs=[999999]
+    )
+    out = layers.thread(agent.store, agent.user, agent.space.id)
+    assert out["thread"]["title"] == "General"
+    last = out["messages"][-1]
+    assert last["id"] == reply["message_id"] and last["layer"]["title"] == "Python bindings"
+    [ref] = last["refs"]
+    assert (ref["n"], ref["canvas"]["id"], ref["section"]) == (1, py, "Notes")
+    assert ref["object"]["block"] == "note"
+    assert ref["object"]["fields"]["title"]["value"] == "<img src=x onerror=alert(1)>"
+    assert last["card"]["type"] == "widget" and last["card"]["id"] == w
+    # The person attaches objects too.
+    sent = agent.desk.send_message(agent.user, py, "and this one?", [placed])
+    mine = layers.thread(agent.store, agent.user, agent.space.id)["messages"][-1]
+    assert mine["id"] == sent["message_id"] and mine["refs"][0]["object"]["id"] == placed
+
+
+def test_the_person_places_a_widget_and_keeps_a_temporary_section(agent):
+    from conjury.kernel import ops as O
+
+    nodes = mapped(agent)
+    py = nodes["Python bindings"]
+    issues = [
+        agent.call(
+            "create_record",
+            node=py,
+            shape="code.issue",
+            cells={"number": n, "title": f"issue {n}", "labels": labels},
+            source=f"github:lumen-db/lumen#{n}",
+        )["created"][0]
+        for n, labels in ((431, "good first issue, python"), (440, "python"), (452, "docs"))
+    ]
+    w = agent.call(
+        "add_widget",
+        binding={"records": issues},
+        config={"filter": "labels", "made_from": ["GitHub issues", "list"]},
+        **ISSUES,
+    )["created"][0]
+    ev = layers.place_widget(agent.store, agent.user, w, agent.space.id, None, "python")
+    section = ev["operations"][0]
+    assert (section["title"], section["sub"]) == ("python", "placed from Issues · 2")
+    rail = layers.widgets(agent.store, agent.desk, agent.user, agent.space.id)["right"][0]
+    assert rail["placed"]["section"] == section["id"]
+    assert rail["asked_at"] == "lumen"
+    assert rail["config"]["made_from"] == ["GitHub issues", "list"]
+    canvas = layers.canvas(agent.store, agent.user, agent.space.id)
+    placed = next(s for s in canvas["sections"] if s["id"] == section["id"])
+    assert [o["made_by"] for o in placed["objects"]] == ["Issues widget", "Issues widget"]
+    # Keep on canvas: a temporary section becomes lasting.
+    tmp = agent.call(
+        "show_on_canvas",
+        widget=w,
+        node=py,
+        title="Call path",
+        items=[{"target": {"type": "record", "id": issues[0]}, "made_by": "Issues widget"}],
+    )["created"][0]
+    agent.space.apply(O.MoveSection(op="move_section", section=tmp, keep=True))
+    row = agent.store._one("SELECT temporary, widget_id FROM sections WHERE id = ?", (tmp,))
+    assert (row["temporary"], row["widget_id"]) == (0, w)
+    # Removing the widget removes what it placed.
+    agent.call("remove_widget", widget=w)
+    assert agent.store._all("SELECT id FROM sections WHERE widget_id = ?", (w,)) == []

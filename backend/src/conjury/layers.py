@@ -578,6 +578,32 @@ def _object(store: Store, actor: str, tree: _Tree, p: dict) -> dict | None:
     }
 
 
+def _placed(store: Store, actor: str, tree: _Tree, p: dict, overlays: list) -> dict | None:
+    """A placement as a canvas object: its block, fields, signal, tags and
+    footer (the canvas and the thread's wing cards read the same thing)."""
+    data = _object(store, actor, tree, p)
+    if data is None:
+        return None
+    if p["view"] == "map":
+        # The MAP shows its areas' signals on its cards, not as a ring.
+        data["signal"] = None
+    target = {"type": p["target_type"], "id": p["target_id"]}
+    tags = [
+        {"widget": o["widget"], "record": o["record"], "tag": o["tag"], "tainted": o["tainted"]}
+        for o in overlays
+        if o["target"] == target or (target["type"] == "node" and o["node"] == target["id"])
+    ]
+    return {
+        "id": p["id"],
+        "block": p["view"],
+        "target": target,
+        "made_by": p["made_by"],
+        "tags": tags,
+        "fresh": None,
+        **data,
+    }
+
+
 def _seen(store: Store, actor: str, canvas_id: int) -> int:
     row = store._one(
         "SELECT event_id FROM seen WHERE actor = ? AND canvas_id = ?", (actor, canvas_id)
@@ -668,34 +694,11 @@ def canvas(store: Store, actor: str, node_id: int) -> dict:
         for p in store._all(
             "SELECT * FROM placements WHERE section_id = ? ORDER BY id", (s["id"],)
         ):
-            data = _object(store, actor, tree, p)
-            if data is None:
+            obj = _placed(store, actor, tree, p, overlays)
+            if obj is None:
                 continue
-            if p["view"] == "map":
-                # The MAP shows its areas' signals on its cards, not as a ring.
-                data["signal"] = None
-            target = {"type": p["target_type"], "id": p["target_id"]}
-            tags = [
-                {
-                    "widget": o["widget"],
-                    "record": o["record"],
-                    "tag": o["tag"],
-                    "tainted": o["tainted"],
-                }
-                for o in overlays
-                if o["target"] == target or (target["type"] == "node" and o["node"] == target["id"])
-            ]
-            objects.append(
-                {
-                    "id": p["id"],
-                    "block": p["view"],
-                    "target": target,
-                    "made_by": p["made_by"],
-                    "tags": tags,
-                    "fresh": fresh(p),
-                    **data,
-                }
-            )
+            obj["fresh"] = fresh(p)
+            objects.append(obj)
         tones = [o["signal"] for o in objects if o["signal"]]
         order = list(TONES.values())
         sections.append(
@@ -790,6 +793,161 @@ def canvas(store: Store, actor: str, node_id: int) -> dict:
     }
 
 
+# ---------- the General thread ----------
+
+
+def thread(store: Store, actor: str, space_id: int) -> dict:
+    """The General thread: every message of the space, oldest first, each
+    with its layer tag, the canvas objects it refers to (numbered: the wing
+    cards) and the card under it (a widget built, a gap hit). Threads per
+    task come with tasks (G3.5b)."""
+    from .agent import shapes as S
+    from .kernel.store import _widget
+
+    space = store._visible_node(actor, space_id)
+    if space["parent_id"] is not None:
+        raise NotFound("space")
+    tree = _Tree(store, actor, space_id)
+    overlay_cache: dict[int, list] = {}
+
+    def overlays_for(canvas: int) -> list:
+        if canvas not in overlay_cache:
+            overlay_cache[canvas] = _overlays(
+                store, actor, tree, space_id, _widgets_in_scope(store, tree, space_id, canvas)
+            )
+        return overlay_cache[canvas]
+
+    rows = store._all(
+        """SELECT r.id FROM records r JOIN shapes s ON s.id = r.shape_id
+           WHERE r.space_id = ? AND s.mod || '.' || s.name = ? ORDER BY r.id""",
+        (space_id, S.MESSAGE),
+    )
+    out = []
+    n = 0
+    for row in rows:
+        rec = store._record_view(row["id"])
+        if not tree.visible(rec["node_id"]):
+            continue
+        cells = {c["slot"]: c for c in rec["cells"]}
+        ev = store.event_by_id(rec["created_event"])
+        refs = []
+        raw = cells.get("refs", {}).get("value")
+        for pid in json.loads(raw) if raw else []:
+            p = store._one("SELECT * FROM placements WHERE id = ?", (pid,))
+            if p is None or not tree.visible(p["canvas_id"]):
+                continue
+            obj = _placed(store, actor, tree, p, overlays_for(p["canvas_id"]))
+            if obj is None:
+                continue
+            n += 1
+            section = store._one("SELECT title FROM sections WHERE id = ?", (p["section_id"],))
+            refs.append(
+                {
+                    "n": n,
+                    "canvas": {"id": p["canvas_id"], "title": tree.nodes[p["canvas_id"]]["title"]},
+                    "section": section["title"] if section else None,
+                    "object": obj,
+                }
+            )
+        card = None
+        widget_id = cells.get("widget", {}).get("value")
+        gap_id = cells.get("gap", {}).get("value")
+        if widget_id:
+            w = store._one("SELECT * FROM widgets WHERE id = ?", (widget_id,))
+            if w is not None:
+                wd = _widget(w)
+                card = {
+                    "type": "widget",
+                    "id": wd["id"],
+                    "title": wd["title"],
+                    "icon": wd["icon"],
+                    "made_from": wd["config"].get("made_from") or [],
+                    "overlay": wd["overlay"],
+                }
+        elif gap_id:
+            try:
+                g = store.record(actor, gap_id)
+                gv = {c["slot"]: c["value"] for c in g["cells"]}
+                card = {
+                    "type": "gap",
+                    "asked_for": gv.get("asked_for"),
+                    "missing": gv.get("missing"),
+                    "words": gv.get("words"),
+                    "did_instead": gv.get("did_instead"),
+                }
+            except NotFound:
+                card = None
+        node = rec["node_id"]
+        out.append(
+            {
+                "id": rec["id"],
+                "author": ev["actor"],
+                "time": ev["time"],
+                "kind": cells["kind"]["value"],
+                "text": marked_cell(cells["text"]),
+                "reply_to": cells["reply_to"]["value"],
+                "layer": {"id": node, "title": tree.nodes[node]["title"]},
+                "refs": refs,
+                "card": card,
+            }
+        )
+    return {"thread": {"id": "general", "title": "General"}, "messages": out}
+
+
+def place_widget(
+    store: Store, actor: str, widget_id: int, node_id: int, title: str | None, value: str | None
+) -> dict:
+    """The person placed a widget's list on a canvas: a lasting section of
+    its records ("placed from Issues · 6"), each "Issues widget · ...". It
+    belongs to the widget: removing the widget removes it."""
+    from .kernel.store import _widget
+
+    row = store._one("SELECT * FROM widgets WHERE id = ?", (widget_id,))
+    if row is None:
+        raise NotFound("widget")
+    w = _widget(row)
+    node = layer_node(store, actor, node_id)
+    if store.space_of("widget", widget_id, actor) != node["space_id"]:
+        raise NotFound("widget")
+    records = _widget_records(store, actor, node["space_id"], w)
+    slot = (w["config"] or {}).get("filter")
+    if value is not None and slot:
+
+        def has(r: dict) -> bool:
+            v = next((c["value"] for c in r["cells"] if c["slot"] == slot), None)
+            return value in [x.strip() for x in str(v or "").split(",")]
+
+        records = [r for r in records if has(r)]
+    records = [r for r in records if store.default_views.get(r["shape"].split("@")[0])][
+        : O.SECTION_MAX_OBJECTS
+    ]
+    if not records:
+        raise BadInput("nothing to place: the widget's list is empty")
+    ops: list = [
+        O.CreateSection(
+            op="create_section",
+            ref="s",
+            canvas=node_id,
+            title=(title or value or w["title"])[:200],
+            sub=f"placed from {w['title']} · {len(records)}",
+            width=820,
+            columns=2,
+            widget=widget_id,
+        )
+    ]
+    for r in records:
+        ops.append(
+            O.Place(
+                op="place",
+                canvas=node_id,
+                target=O.Endpoint(type="record", id=r["id"]),
+                section_id="$s",
+                made_by=f"{w['title']} widget",
+            )
+        )
+    return store.apply(actor, node["space_id"], ops)
+
+
 # ---------- the rails ----------
 
 
@@ -827,9 +985,24 @@ def widgets(store: Store, desk: Desk, actor: str, node_id: int) -> dict:
                 asked = {"message": msg["id"], "text": marked_cell(text) if text else None}
             except NotFound:
                 asked = None
+        placed = store._one(
+            """SELECT id, canvas_id FROM sections WHERE widget_id = ? AND temporary = 0
+               ORDER BY id LIMIT 1""",
+            (w["id"],),
+        )
+        failing = any(
+            s["severity"] == "act_now" for r in records for s in record_signals(store, r["id"])
+        )
         right.append(
             {
                 **{k: w[k] for k in ("id", "title", "icon", "view", "scope", "layer_kind")},
+                "asked_at": tree.nodes[w["node_id"]]["title"]
+                if w["node_id"] in tree.nodes
+                else None,
+                "placed": {"section": placed["id"], "canvas": placed["canvas_id"]}
+                if placed
+                else None,
+                "signal": "fail" if failing else None,
                 "resource": w["resource"],
                 "config": w["config"],
                 "overlay": w["overlay"],

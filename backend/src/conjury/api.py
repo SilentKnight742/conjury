@@ -122,6 +122,17 @@ class Decline(_Body):
 
 class Message(_Body):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    # Canvas objects you attached (placement ids).
+    refs: list[Id] = Field(default_factory=list, max_length=12)
+
+
+class PlaceWidget(_Body):
+    """Place a widget's list on a canvas as a lasting section."""
+
+    node: Id
+    title: O.Title | None = None
+    # Only the records whose filter slot has this value (a flyout chip).
+    value: Annotated[str, StringConstraints(max_length=100)] | None = None
 
 
 class NewConnection(_Body):
@@ -535,7 +546,23 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
 
     @app.post("/api/nodes/{node_id}/messages", status_code=201)
     def send_message(node_id: Id, body: Message, who: Actor):
-        return desk.send_message(who, node_id, body.text)
+        return desk.send_message(who, node_id, body.text, body.refs)
+
+    @app.get("/api/spaces/{space_id}/thread")
+    def thread(space_id: Id, who: Actor):
+        return layers.thread(store, who, space_id)
+
+    @app.post("/api/widgets/{widget_id}/place", status_code=201)
+    def place_widget(widget_id: Id, body: PlaceWidget, who: Actor):
+        return {
+            "event": layers.place_widget(store, who, widget_id, body.node, body.title, body.value)
+        }
+
+    @app.post("/api/sections/{section_id}/keep")
+    def keep_section(section_id: Id, who: Actor):
+        space_id = store.space_of("section", section_id, who)
+        op = O.MoveSection(op="move_section", section=section_id, keep=True)
+        return {"event": apply(who, space_id, [op])}
 
     @app.get("/api/spaces/{space_id}/gaps")
     def gaps(space_id: Id, who: Actor):

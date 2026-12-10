@@ -10,7 +10,8 @@ the real API, never from hand-built screens.
 Each stage in --stages gets its own space, played up to that stage, so one
 database can hold every screen's state. It prints {"stage": space id, ...}
 as JSON. Stages, in order:
-    brief  questions  outline  root  area  empty  contribute  wrapper  no_agent
+    brief  questions  outline  root  area  empty  contribute  placed  explain  wrapper
+    working  no_agent
 - root: the repo mapped wide and shallow (seven areas, Go bindings and the
   others in fog), the bird's-eye canvas: landing card, MAP, how a query
   travels, files at the top, build and run, releases, explanations, people
@@ -21,7 +22,15 @@ as JSON. Stages, in order:
 - empty: Python bindings has an Examples part with nothing in it.
 - contribute: "I want to contribute" at the root; the agent adds an Issues
   widget (right rail) whose tags land on files and map nodes.
+- placed: you placed the good first issues on the root; the agent added a CI
+  widget, which you placed too.
+- explain: in Python bindings, the Explainer opens cursor.rs as a temporary
+  section with marks; a widget built in the chat (open PRs on cursor.rs);
+  a request no tested block can do ("Not possible yet").
 - wrapper: you went into Rust wrapper; its files are file nodes now.
+- working: after area, the agent adds explanations to Python bindings, then
+  maps Rust wrapper. Play it with --pace and --start-delay to watch it live
+  (the live line, Follow).
 - no_agent: the area stage with the agent disconnected.
 The person's side (answers, approval, entering, notes) is played through the
 same desk and kernel the REST API uses.
@@ -40,6 +49,7 @@ from mcp import Client
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from conjury import layers
 from conjury.blocks import register_blocks
 from conjury.config import load_settings
 from conjury.kernel import Store
@@ -54,7 +64,10 @@ STAGES = [
     "area",
     "empty",
     "contribute",
+    "placed",
+    "explain",
     "wrapper",
+    "working",
     "no_agent",
 ]
 VISITOR = "lumen-demo-visitor-000001"
@@ -101,6 +114,8 @@ class Run:
         self.n: dict[str, int] = {"lumen": self.space}
         self.r: dict[str, int] = {}
         self.profiles: dict[str, int] = {}
+        # Record id -> its placement on a canvas (what a message refers to).
+        self.pl: dict[int, int] = {}
 
     # ---------- helpers ----------
 
@@ -174,11 +189,13 @@ class Run:
             args["after"] = after
         return (await self.call("create_section", **args))["created"][0]
 
-    async def place(self, section: int, record: int, made_by: str | None = None):
+    async def place(self, section: int, record: int, made_by: str | None = None) -> int:
         item: dict = {"target": {"type": "record", "id": record}}
         if made_by:
             item["made_by"] = made_by
-        await self.call("add_to_canvas", section=section, items=[item])
+        out = await self.call("add_to_canvas", section=section, items=[item])
+        self.pl[record] = out["created"][0]
+        return self.pl[record]
 
     async def explanation(self, node: str, question: str, answer: str) -> int:
         return await self.record(
@@ -220,10 +237,15 @@ class Run:
             )
         self.store.apply(self.user, self.space, ops)
 
-    async def say(self, node: str, text: str, reply_to: int | None = None) -> int:
+    async def say(
+        self, node: str, text: str, reply_to: int | None = None, refs=None, widget=None, gap=None
+    ) -> int:
         args = {"node": self.n[node], "text": text, "source": "self"}
         if reply_to:
             args["reply_to"] = reply_to
+        for k, v in (("refs", refs), ("widget", widget), ("gap", gap)):
+            if v:
+                args[k] = v
         return (await self.call("post_message", **args))["message_id"]
 
     async def heard(self, kind: str) -> dict:
@@ -250,8 +272,12 @@ class Run:
                 await self.outline()
                 await self.root()
                 await self.area()
+                if self.stage == "working":
+                    await self.working()
                 await self.empty()
                 await self.contribute()
+                await self.placed()
+                await self.explain()
                 await self.wrapper()
             except Played:
                 return
@@ -921,6 +947,25 @@ class Run:
             "Python bindings: four parts, beside the files they hold. Calls go from the Python "
             "API through the PyO3 wrapper to the Query layer.",
         )
+        # A question in the General thread, answered with the objects it's about.
+        await self.person()
+        asked = self.desk.send_message(self.user, self.n[py], "How does fetchmany get its rows?")[
+            "message_id"
+        ]
+        await self.heard("message")
+        refs = [
+            self.pl[self.r[k]]
+            for k in ("cursor.rs", "cursor.pyi", "test_cursor.py", "lib.rs", "connection.rs")
+        ]
+        await self.say(
+            py,
+            "fetchmany is declared in cursor.pyi [1] and written in Rust in cursor.rs [2]: it "
+            "asks next_batch for rows until it has n. lib.rs [3] registers the Cursor with "
+            "PyO3; connection.rs [4] makes it. test_cursor.py [5] checks only the default "
+            "size, which is why #431 slipped through.",
+            reply_to=asked,
+            refs=[refs[1], refs[0], refs[3], refs[4], refs[2]],
+        )
         self.reached("area")
 
     async def empty(self):
@@ -956,12 +1001,16 @@ class Run:
             ("Docs", 458, "Python install page is out of date", None),
             ("Node bindings", 461, "Node: types for Cursor", None),
         ]
+        labels = {"Python bindings": "python", "Docs": "docs", "Node bindings": "node"}
+        firsts = {431, 440, 436, 444, 452, 455}
         for area, number, title, file in issues:
+            label = labels[area] + (", good first issue" if number in firsts else "")
             cells = {
                 "number": number,
                 "title": title,
                 "state": "open",
-                "labels": "good first issue",
+                "labels": label,
+                "summary": f"{title}. Opened on GitHub, open.",
                 "url": f"https://github.com/lumen-db/lumen/issues/{number}",
             }
             if number == 431:
@@ -981,7 +1030,7 @@ class Run:
                 to_end=target,
                 source=f"{GH}#{number}",
             )
-        await self.call(
+        out = await self.call(
             "add_widget",
             title="Issues",
             icon="issues",
@@ -994,11 +1043,12 @@ class Run:
                     "where": {"state": "open"},
                 }
             },
-            config={"main": "title", "meta": "number"},
+            config={"main": "title", "meta": "number", "sub": "labels", "filter": "labels"},
             badge="count",
             overlay={"link_kind": "code.touches", "tag": "#{number}", "badge": "{n} issue{s}"},
             in_reply_to=asked,
         )
+        self.issues_widget = out["created"][0]
         await self.say(
             "lumen",
             "I added an Issues widget to the right rail. It shows open issues next to the code "
@@ -1012,6 +1062,10 @@ class Run:
         await self.person()
         self.desk.enter(self.user, self.n["Rust wrapper"])
         await self.heard("entered")
+        await self.wrapper_files()
+        self.reached("wrapper")
+
+    async def wrapper_files(self):
         src = f"{GH}/bindings/python/src"
         files = await self.section("Rust wrapper", "Files", "Files widget · 3 files", 1100, 3)
         for title, lines, role, extra in (
@@ -1043,7 +1097,234 @@ class Run:
         await self.connect("code.creates", "connection.rs", "cursor.rs", "cursor()")
         await self.connect("code.calls", "cursor.rs", "Query layer", "next_rows(n)")
         await self.call("set_node", node=self.n["Rust wrapper"], explored="mapped")
-        self.reached("wrapper")
+
+    async def placed(self):
+        """You placed the good first issues on the root; the agent added CI,
+        which you placed too (W1Placed, W2CI)."""
+        await self.person()
+        layers.place_widget(
+            self.store,
+            self.user,
+            self.issues_widget,
+            self.space,
+            "Good first issues",
+            "good first issue",
+        )
+        asked = self.desk.send_message(self.user, self.space, "Show me CI on main")["message_id"]
+        await self.heard("message")
+        ci = await self.record(
+            "lumen",
+            "code.ci_runs",
+            {
+                "title": "main · latest runs",
+                "live": "live · 20 s ago",
+                "jobs": "rs py js go fz bn wh",
+                "runs": "e5a90b · Bump pyo3 to 0.22 · dddrnnn · running\n"
+                "9f2c1d · cursor.rs: fetchone returns None at the end · ddddddd · 4m 12s\n"
+                "c2e9f8 · Add the pager corpus to fuzz · ddddfdd · fuzz\n"
+                "a41b07 · Planner: cost model for two indexes · ddddddw · bench 6% slower\n"
+                "77d0e1 · WAL checkpoint every 1000 pages · ddddddd · 4m 40s",
+                "failing": "fuzz · nightly failed · crash in pager.rs · 2 h ago",
+                "failing_issue": 445,
+            },
+            f"{GH}/actions",
+        )
+        out = await self.call(
+            "add_widget",
+            title="CI",
+            icon="tests",
+            view="list",
+            binding={"records": [ci]},
+            config={"main": "title", "sub": "live"},
+            badge="count",
+            in_reply_to=asked,
+        )
+        self.ci_widget = out["created"][0]
+        await self.say(
+            "lumen",
+            "I added a CI widget: the latest runs on main, live. The nightly fuzz job is failing "
+            "(a crash in pager.rs, #445).",
+            reply_to=asked,
+            widget=self.ci_widget,
+        )
+        await self.person()
+        layers.place_widget(self.store, self.user, self.ci_widget, self.space, "CI · main", None)
+        self.reached("placed")
+
+    async def explain(self):
+        """In Python bindings: the Explainer on cursor.rs (a temporary
+        section with marks), a widget built in the chat, and one no tested
+        block can build (W4, W5)."""
+        py = "Python bindings"
+        await self.person()
+        asked = self.desk.send_message(self.user, self.n[py], "Explain fetchmany in cursor.rs")[
+            "message_id"
+        ]
+        await self.heard("message")
+        code = "\n".join(
+            [
+                "    /// Fetch the next set of rows (PEP 249).",
+                "    #[pyo3(signature = (size=None))]",
+                "    fn fetchmany(&mut self, py: Python<'_>, size: Option<usize>)",
+                "        -> PyResult<Vec<PyObject>> {",
+                "        let mut rows = Vec::new();",
+                "        let n = self.arraysize;",
+                "        while rows.len() < n {",
+                "            match self.next_batch(py)? {",
+                "                Some(batch) => rows.extend(batch),",
+                "                None => break,",
+                "            }",
+                "        }",
+                "        Ok(rows)",
+            ]
+        )
+        snippet = await self.record(
+            py,
+            "code.snippet",
+            {
+                "title": "fetchmany",
+                "code": code,
+                "path": "bindings/python/src/cursor.rs",
+                "start_line": 134,
+                "marks": "135:1,139:2,140:3",
+            },
+            f"{GH}/bindings/python/src/cursor.rs",
+        )
+        entries = []
+        for q, a in (
+            (
+                "1 · size=None",
+                "PyO3 lets Python call fetchmany() or fetchmany(2): size is optional.",
+            ),
+            ("2 · n = self.arraysize", "Here size is ignored: n is always arraysize. That's #431."),
+            ("3 · next_batch", "Pulls one batch from the executor until there are n rows."),
+        ):
+            entries.append(await self.explanation(py, q, a))
+        out = await self.call(
+            "add_widget",
+            title="Explainer",
+            icon="explain",
+            view="list",
+            scope="layer",
+            node=self.n[py],
+            binding={"records": entries},
+            config={"main": "question", "sub": "answer"},
+            in_reply_to=asked,
+        )
+        explainer = out["created"][0]
+        await self.call(
+            "show_on_canvas",
+            widget=explainer,
+            node=self.n[py],
+            title="cursor.rs · lines 134–146",
+            items=[
+                {
+                    "target": {"type": "record", "id": snippet},
+                    "block": "codefile",
+                    "made_by": "Explainer · cursor.rs",
+                }
+            ],
+            width=860,
+            columns=1,
+        )
+        await self.say(
+            py,
+            "Opened cursor.rs at fetchmany with three marks; the Explainer lists them.",
+            reply_to=asked,
+            widget=explainer,
+        )
+        # A widget built in the chat from tested blocks.
+        await self.person()
+        asked = self.desk.send_message(
+            self.user, self.n[py], "Track open PRs that touch cursor.rs"
+        )["message_id"]
+        await self.heard("message")
+        prs = []
+        for number, title, rel in (
+            (452, "cursor: honour size in fetchmany", "same file · fixes #431 differently"),
+            (460, "cursor: arraysize setter validates", "same file · touches arraysize"),
+        ):
+            rid = await self.record(
+                py,
+                "code.pull_request",
+                {"number": number, "title": title, "state": "open", "relation": rel},
+                f"{GH}/pull/{number}",
+            )
+            await self.call(
+                "link",
+                kind="code.touches",
+                from_end={"type": "record", "id": rid},
+                to_end=self.end("cursor.rs"),
+                source=f"{GH}/pull/{number}",
+            )
+            prs.append(rid)
+        out = await self.call(
+            "add_widget",
+            title="Open PRs on cursor.rs",
+            icon="link",
+            view="list",
+            scope="layer",
+            node=self.n[py],
+            binding={"records": prs},
+            config={
+                "main": "title",
+                "meta": "number",
+                "sub": "relation",
+                "made_from": ["GitHub pull requests", "files touched", "list", "tag on a file"],
+            },
+            badge="count",
+            overlay={"link_kind": "code.touches", "tag": "PR #{number}", "badge": "{n} open PR{s}"},
+            in_reply_to=asked,
+        )
+        await self.say(
+            py,
+            "Built it from tested blocks: GitHub pull requests, filtered to the files they "
+            "touch, as a list, with a tag on cursor.rs. 2 are open now.",
+            reply_to=asked,
+            widget=out["created"][0],
+        )
+        # One no tested block can build.
+        await self.person()
+        asked = self.desk.send_message(
+            self.user, self.n[py], "Show benchmark results per function"
+        )["message_id"]
+        await self.heard("message")
+        gap = await self.call(
+            "report_gap",
+            asked_for="benchmark results per function",
+            missing="connector",
+            words="There is no tested block for benchmark results.",
+            did_instead="The CI widget shows the bench job and how much slower it got.",
+            node=self.n[py],
+        )
+        await self.say(
+            py,
+            "Not possible yet: no tested block reads benchmark results. The CI widget can show "
+            "the bench job and how much slower it got.",
+            reply_to=asked,
+            gap=gap["gap_id"],
+        )
+        self.reached("explain")
+
+    async def working(self):
+        """The agent at work while you watch Python bindings: explanations
+        land on this canvas, then it maps Rust wrapper (another canvas)."""
+        py = "Python bindings"
+        expl = self.store._one(
+            "SELECT id FROM sections WHERE canvas_id = ? AND title = 'Explanations'",
+            (self.n[py],),
+        )["id"]
+        self.desk.enter(self.user, self.n["Rust wrapper"])
+        for q, a in (
+            ("What is next_batch?", "A batch of rows from the executor; fetchmany loops on it."),
+            ("Why Option<usize>?", "Python's None becomes Rust's None: no size given."),
+            ("Where is arraysize set?", "Cursor.arraysize, default 1, set from Python."),
+        ):
+            rid = await self.explanation(py, q, a)
+            await self.place(expl, rid, made_by="Explainer · cursor.rs")
+        await self.heard("entered")
+        await self.wrapper_files()
+        self.reached("working")
 
 
 def play(db: str, stage: str, pace: float, start_delay: float = 0.0) -> int:

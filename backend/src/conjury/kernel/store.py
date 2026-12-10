@@ -1643,6 +1643,9 @@ class Store:
         if op.grow:
             self._x("UPDATE sections SET w = NULL, h = NULL WHERE id = ?", (section["id"],))
             resolved["grow"] = True
+        if op.keep:
+            self._x("UPDATE sections SET temporary = 0 WHERE id = ?", (section["id"],))
+            resolved["keep"] = True
         self._x("UPDATE sections SET event_id = ? WHERE id = ?", (run.event_id, section["id"]))
         run.touched.add(section["canvas_id"])
         run.resolved.append(resolved)

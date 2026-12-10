@@ -220,6 +220,24 @@ SHAPES: list[tuple[str, dict[str, str], list[dict]]] = [
             {"name": "code", "kind": "code", "required": True},
             {"name": "path", "kind": "text", "max_len": 500},
             {"name": "start_line", "kind": "number", "min": 1},
+            # Explainer marks: "line:number" pairs, comma-separated ("141:1,143:2").
+            {"name": "marks", "kind": "text", "max_len": 200},
+        ],
+    ),
+    (
+        "ci_runs",
+        {"one": "CI runs", "many": "CI runs"},
+        [
+            # "main · latest runs"
+            {"name": "title", "kind": "text", "required": True, "max_len": 200},
+            {"name": "live", "kind": "text", "max_len": 60},
+            # Job labels, space-separated: "rs py js go fz bn wh".
+            {"name": "jobs", "kind": "text", "max_len": 100},
+            # One run per line: "sha · message · states · status"; states one
+            # letter per job: d done, f failing, w watch, r running, n not started.
+            {"name": "runs", "kind": "text", "required": True, "max_len": 3000},
+            {"name": "failing", "kind": "text", "max_len": 200},
+            {"name": "failing_issue", "kind": "number", "min": 1},
         ],
     ),
     (
@@ -314,7 +332,7 @@ RULES = [
             "{" + slot + "}",
             description=f"Something here is {slot} (from CI or the tests).",
         )
-        for shape in ("profile", "code_reference")
+        for shape in ("profile", "code_reference", "ci_runs")
         for slot, sev in (("failing", "act_now"), ("watch", "watch"))
     ],
     Rule(
@@ -393,6 +411,9 @@ FILE = f"{MOD}.file"
 BLOCKS = {
     "file": {"shapes": {f"{MOD}.code_reference"}, "node_kinds": {FILE}, "required": ["path"]},
     "code": {"shapes": {f"{MOD}.snippet"}, "required": ["title", "code"]},
+    # A temporary section's single object: a file's lines with Explainer marks.
+    "codefile": {"shapes": {f"{MOD}.snippet"}, "required": ["path", "code", "start_line"]},
+    "ci": {"shapes": {f"{MOD}.ci_runs"}, "required": ["title", "runs"], "footer": True},
     "command": {"shapes": {f"{MOD}.guide"}, "required": ["title", "detail"]},
     "note": {"shapes": {f"{MOD}.note"}, "required": ["title"]},
     "explanation": {
@@ -425,6 +446,7 @@ DEFAULT_VIEWS = {
     f"{MOD}.person": "person",
     f"{MOD}.excerpt": "excerpt",
     f"{MOD}.change": "commit",
+    f"{MOD}.ci_runs": "ci",
 }
 
 

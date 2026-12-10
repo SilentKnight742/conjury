@@ -227,6 +227,8 @@ class MoveSection(_Op):
     w: Annotated[int, Field(ge=SECTION_MIN_W, le=20_000, strict=True)] | None = None
     h: Annotated[int, Field(ge=60, le=100_000, strict=True)] | None = None
     grow: bool = False
+    # Keep on canvas: a temporary section becomes a lasting one.
+    keep: bool = False
 
     @model_validator(mode="after")
     def _one_change(self):
@@ -234,8 +236,8 @@ class MoveSection(_Op):
         sized = (self.w is None) != (self.h is None)
         if moved or sized:
             raise ValueError("x and y come together, and so do w and h")
-        if self.x is None and self.w is None and not self.grow:
-            raise ValueError("move (x, y), size (w, h) or grow")
+        if self.x is None and self.w is None and not self.grow and not self.keep:
+            raise ValueError("move (x, y), size (w, h), grow or keep")
         if self.grow and self.w is not None:
             raise ValueError("grow drops your size; don't give one")
         return self
@@ -308,6 +310,11 @@ class WidgetConfig(_Op):
     code: SlotName | None = None  # a code excerpt (record window)
     hot_line: SlotName | None = None  # the excerpt line that matters
     quote: SlotName | None = None  # a quoted outside line (card)
+    # The flyout's filter chips: one per value of this slot (comma-separated
+    # values count once each), plus "All".
+    filter: SlotName | None = None
+    # A widget built in the chat: the tested blocks it is made from.
+    made_from: list[Label] | None = Field(default=None, max_length=8)
 
 
 # A widget's rail icon: one of these names, drawn by the app (never a URL or

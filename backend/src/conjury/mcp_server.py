@@ -511,10 +511,21 @@ def build_server(
         ctx: Context,
         kind: Literal["reply", "action"] = "reply",
         reply_to: Id | None = None,
+        refs: Annotated[list[Id], Field(max_length=12)] | None = None,
+        widget: Id | None = None,
+        gap: Id | None = None,
     ) -> dict[str, Any]:
-        """Reply in a node's chat ('reply'), or log what you did there ('action',
-        e.g. 'Read cursor.rs 120-170')."""
-        return run(ctx, lambda c: desk.post_message(c, node, text, kind, reply_to, source))
+        """Reply in the General thread ('reply'), from the node (layer) it is about, or
+        log what you did there ('action', e.g. 'Read cursor.rs 120-170'). refs: the
+        canvas objects (placement ids) the reply is about; they become its numbered
+        wing cards, in order. widget: the widget you just built for this request;
+        gap: the gap you reported when no tested block could do it."""
+        return run(
+            ctx,
+            lambda c: desk.post_message(
+                c, node, text, kind, reply_to, source, list(refs or []), widget, gap
+            ),
+        )
 
     @server.tool()
     def report_gap(

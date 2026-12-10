@@ -725,6 +725,20 @@ class Desk:
             "next_before": page["next_before"],
         }
 
+    def _refs(self, space_id: int, refs: list[int] | None) -> str | None:
+        """Canvas objects a message refers to: placements in this space."""
+        if not refs:
+            return None
+        for r in refs:
+            row = self.store._one(
+                """SELECT id FROM placements WHERE id = ? AND space_id = ?
+                   AND section_id IS NOT NULL""",
+                (r, space_id),
+            )
+            if row is None:
+                raise DeskError("message.refs", f"{r} is not an object on a canvas in this space")
+        return json.dumps(list(dict.fromkeys(refs))[:12])
+
     def post_message(
         self,
         conn: Connection,
@@ -733,10 +747,19 @@ class Desk:
         kind: str,
         reply_to: int | None,
         source: str,
+        refs: list[int] | None = None,
+        widget: int | None = None,
+        gap: int | None = None,
     ) -> dict:
         self.connections.spend(conn, "messages")
         if reply_to is not None:
             self._record_in(conn.space_id, reply_to, S.MESSAGE)
+        if widget is not None:
+            self._in_space(conn, "widgets", widget, "widget")
+        if gap is not None:
+            self._record_in(conn.space_id, gap, S.GAP)
+        cells = {"text": text, "kind": kind, "reply_to": reply_to}
+        cells |= {"refs": self._refs(conn.space_id, refs), "widget": widget, "gap": gap}
         event = self._apply(
             conn,
             [
@@ -744,7 +767,7 @@ class Desk:
                     op="create_record",
                     node=node,
                     shape=S.MESSAGE,
-                    cells={"text": text, "kind": kind, "reply_to": reply_to},
+                    cells=cells,
                     source=source,
                 )
             ],
@@ -1049,10 +1072,13 @@ class Desk:
             )
         return out
 
-    def send_message(self, user: str, node_id: int, text: str) -> dict:
+    def send_message(
+        self, user: str, node_id: int, text: str, refs: list[int] | None = None
+    ) -> dict:
         space_id = self.store.space_of("node", node_id, user)
         if not self.connections.presence(space_id)["connected"]:
             raise AgentOffline()
+        attached = self._refs(space_id, refs)
         event = self.store.apply(
             user,
             space_id,
@@ -1061,7 +1087,7 @@ class Desk:
                     op="create_record",
                     node=node_id,
                     shape=S.MESSAGE,
-                    cells={"text": text, "kind": "user"},
+                    cells={"text": text, "kind": "user", "refs": attached},
                 )
             ],
         )

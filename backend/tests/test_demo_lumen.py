@@ -61,6 +61,8 @@ def test_every_stage_plays(tmp_path, monkeypatch, capsys):
         "tracker",
         "person",
         "note",
+        "issue",
+        "ci",
     }
     # Every object that isn't code says which widget made it.
     for sec in rc["sections"]:
@@ -86,6 +88,30 @@ def test_every_stage_plays(tmp_path, monkeypatch, capsys):
         "cursor.rs",
         "connection.rs",
     ]
+    # The General thread: a reply with numbered wing cards from the canvas.
+    thread = layers.thread(store, user, spaces["area"])["messages"]
+    reply = thread[-1]
+    assert [r["n"] for r in reply["refs"]] == [1, 2, 3, 4, 5]
+    assert {r["object"]["block"] for r in reply["refs"]} == {"file"}
+    # Placed widgets: Good first issues and CI on the root.
+    placed = layers.canvas(store, user, spaces["placed"])
+    titles = {s["title"]: s for s in placed["sections"]}
+    assert titles["Good first issues"]["sub"] == "placed from Issues · 6"
+    assert titles["CI · main"]["objects"][0]["block"] == "ci"
+    assert titles["CI · main"]["signal"]["tone"] == "fail"
+    # The Explainer's temporary section, and the widget built in the chat.
+    ex_titles = {
+        r["title"]: r["id"]
+        for r in store._all("SELECT id, title FROM nodes WHERE space_id = ?", (spaces["explain"],))
+    }
+    ex = layers.canvas(store, user, ex_titles["Python bindings"])
+    [tmp] = [s for s in ex["sections"] if s["temporary"]]
+    assert ex["focus"] == tmp["id"] and tmp["objects"][0]["block"] == "codefile"
+    cards = [
+        m["card"] for m in layers.thread(store, user, spaces["explain"])["messages"] if m["card"]
+    ]
+    assert [c["type"] for c in cards][-2:] == ["widget", "gap"]
+    assert cards[-2]["made_from"][0] == "GitHub pull requests"
     # Nothing the agent tried was refused, in any stage.
     for sid in spaces.values():
         assert (
