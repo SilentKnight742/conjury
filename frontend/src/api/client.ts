@@ -10,6 +10,7 @@ import type {
   LayerCanvas,
   LayerView,
   Rails,
+  Thread,
   Connection,
   DeleteRequest,
   Gap,
@@ -121,6 +122,18 @@ export function makeClient(fetchImpl: Fetch = (...a) => fetch(...a), base = '') 
     seen: (node: number) => post<{ node: number; seen: number }>(`/api/nodes/${node}/seen`),
     moveSection: (section: number, change: { x: number; y: number } | { w: number; h: number } | { grow: true }) =>
       request<{ event: EventRow }>('PATCH', `/api/sections/${section}`, change),
+    thread: (space: number) => get<Thread>(`/api/spaces/${space}/thread`),
+    sendRefs: (node: number, text: string, refs: number[]) =>
+      post<{ message_id: number }>(`/api/nodes/${node}/messages`, { text, refs }),
+    placeWidget: (widget: number, node: number, title: string | null, value: string | null) =>
+      post<{ event: EventRow }>(`/api/widgets/${widget}/place`, { node, title, value }),
+    removeWidget: (widget: number) => request<{ event: EventRow }>('DELETE', `/api/widgets/${widget}`),
+    keepSection: (section: number) => post<{ event: EventRow }>(`/api/sections/${section}/keep`),
+    closeSection: (section: number) => request<{ event: EventRow }>('DELETE', `/api/sections/${section}`),
+    search: (space: number, q: string) =>
+      get<{ q: string; hits: { type: 'node' | 'record'; id: number; title: string | null; kind?: string; shape?: string; node?: number; trail: { id: number; title: string }[] }[] }>(
+        `/api/spaces/${space}/search?q=${encodeURIComponent(q)}`,
+      ),
     messages: (node: number) => get<Message[]>(`/api/nodes/${node}/messages`),
     send: (node: number, text: string) => post(`/api/nodes/${node}/messages`, { text }),
   }

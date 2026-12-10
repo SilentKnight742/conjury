@@ -27,7 +27,7 @@ const fake = vi.hoisted(() => ({
 vi.mock('../api/client', () => ({ api: fake }))
 
 import { DeleteRequests } from '../canvas/Overlays'
-import { Chat } from '../chat/Chat'
+import { Dock } from '../frame/Chrome'
 import { OutlineReview, Questions } from './Setup'
 
 function wrap(ui: ReactNode) {
@@ -116,15 +116,29 @@ describe('outline (03)', () => {
   })
 })
 
-describe('chat', () => {
-  it('without an agent: a dashed panel and a disabled input that still reads out', () => {
-    wrap(<Chat space={1} node={2} title="My issue" connected={false} scope="the agent here sees this node only" />)
-    expect(screen.getByText('No agent connected')).toBeTruthy()
-    const input = screen.getByLabelText('Message My issue')
-    expect(input.getAttribute('aria-disabled')).toBe('true')
-    fireEvent.change(input, { target: { value: 'hi' } })
+describe('the dock', () => {
+  it('without an agent: a disabled box that says why, and nothing is sent', () => {
+    const onSend = vi.fn(async () => undefined)
+    wrap(
+      <Dock layer="Python bindings" connected={false} docked={null} attached={[]} candidates={[]} threadOpen={false} switcher={null} draft="hi" onDraft={() => undefined} onSend={onSend} onThread={() => undefined} onSwitcher={() => undefined} onFocus={() => undefined} onAttach={() => undefined} onDetach={() => undefined} />,
+    )
+    const input = screen.getByLabelText('Message') as HTMLInputElement
+    expect(input.disabled).toBe(true)
+    expect(input.placeholder).toBe('Connect Claude Code to ask')
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    expect(fake.send).not.toHaveBeenCalled()
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('sends with the objects you attached, and offers @ matches', () => {
+    const onSend = vi.fn(async () => undefined)
+    const onAttach = vi.fn()
+    wrap(
+      <Dock layer="Python bindings" connected docked={null} attached={[{ id: 7, name: 'cursor.rs' }]} candidates={[{ id: 8, name: 'cursor.pyi' }]} threadOpen={false} switcher={null} draft="see @curs" onDraft={() => undefined} onSend={onSend} onThread={() => undefined} onSwitcher={() => undefined} onFocus={() => undefined} onAttach={onAttach} onDetach={() => undefined} />,
+    )
+    fireEvent.click(screen.getByRole('option', { name: 'cursor.pyi' }))
+    expect(onAttach).toHaveBeenCalledWith(8)
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledWith('see @curs', [7])
   })
 })
 

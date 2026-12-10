@@ -43,12 +43,12 @@ fake.layer.mockImplementation(async () => layer)
 import { BLOCKS, LATER_BLOCKS, blockFor } from './registry'
 
 const fields = (slots: string[]): Fields =>
-  Object.fromEntries(slots.map((s) => [s, { value: s === 'number' || s === 'progress' || s === 'start_line' ? 3 : s === 'height' ? 64 : HOSTILE, mark: 'outside', source: 'github:x' }]))
+  Object.fromEntries(slots.map((s) => [s, { value: s === 'number' || s === 'progress' || s === 'start_line' || s === 'failing_issue' ? 3 : s === 'height' ? 64 : HOSTILE, mark: 'outside', source: 'github:x' }]))
 
 const ALL_SLOTS = [
   'name', 'title', 'path', 'kind', 'language', 'role', 'summary', 'code', 'detail', 'body', 'question',
   'answer', 'number', 'description', 'where', 'rows', 'meta', 'progress', 'handle', 'text', 'sha', 'what',
-  'who', 'when', 'start_line',
+  'who', 'when', 'start_line', 'marks', 'jobs', 'runs', 'live', 'failing', 'failing_issue',
 ]
 
 const obj = (block: string): CanvasObject => ({
@@ -77,7 +77,7 @@ function renderBlock(block: string) {
 describe('the block registry', () => {
   it('draws every block of blocks.md in this slice, and says what waits', () => {
     expect(Object.keys(BLOCKS).sort()).toEqual(
-      ['code', 'command', 'commit', 'excerpt', 'explanation', 'file', 'fog', 'issue', 'list', 'map', 'note', 'person', 'step', 'tracker'].sort(),
+      ['ci', 'code', 'codefile', 'command', 'commit', 'excerpt', 'explanation', 'file', 'fog', 'issue', 'list', 'map', 'note', 'person', 'step', 'tracker'].sort(),
     )
     for (const later of LATER_BLOCKS) expect(BLOCKS[later]).toBeUndefined()
   })

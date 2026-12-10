@@ -930,8 +930,9 @@ def place_widget(
             canvas=node_id,
             title=(title or value or w["title"])[:200],
             sub=f"placed from {w['title']} · {len(records)}",
-            width=820,
-            columns=2,
+            # One object (live runs): a one-column section; a board: two.
+            width=860 if len(records) == 1 else 820,
+            columns=1 if len(records) == 1 else 2,
             widget=widget_id,
         )
     ]

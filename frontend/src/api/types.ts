@@ -455,11 +455,55 @@ export interface LayerView {
   now: number
 }
 
+export interface RailRecord {
+  id: number
+  node: number
+  shape: string
+  cells: Record<string, MarkedCell>
+}
+
 export interface RailWidget {
   id: number
   title: string
   icon: string
+  view: string
+  scope: string
   badge: { type: 'count'; n: number } | { type: 'steps'; done: number; total: number } | null
+  config: { main?: string; sub?: string; meta?: string; filter?: string; made_from?: string[] }
+  overlay: { link_kind: string; tag: string; badge?: string | null } | null
+  asked_at: string | null
+  asked_in: { message: number; text: MarkedCell | null } | null
+  placed: { section: number; canvas: number } | null
+  signal: 'fail' | null
+  records: RailRecord[]
+}
+
+export interface ThreadRef {
+  n: number
+  canvas: { id: number; title: string }
+  section: string | null
+  object: CanvasObject
+}
+
+export type ThreadCard =
+  | { type: 'widget'; id: number; title: string; icon: string; made_from: string[]; overlay: RailWidget['overlay'] }
+  | { type: 'gap'; asked_for: string | null; missing: string | null; words: string | null; did_instead: string | null }
+
+export interface ThreadMessage {
+  id: number
+  author: string
+  time: number
+  kind: 'user' | 'reply' | 'action'
+  text: MarkedCell
+  reply_to: number | null
+  layer: { id: number; title: string }
+  refs: ThreadRef[]
+  card: ThreadCard | null
+}
+
+export interface Thread {
+  thread: { id: string; title: string }
+  messages: ThreadMessage[]
 }
 
 export interface Rails {

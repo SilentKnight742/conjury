@@ -1101,14 +1101,15 @@
   width: 1px;
   height: 1px;
 }
-.cj-switch span {
+.cj-switch-track {
+  flex: none;
   width: 26px;
   height: 14px;
   border-radius: 7px;
   background: var(--color-border);
   position: relative;
 }
-.cj-switch span::after {
+.cj-switch-track::after {
   content: '';
   position: absolute;
   left: 2px;
@@ -1119,13 +1120,13 @@
   background: #fff;
   transition: translate 120ms;
 }
-.cj-switch input:checked + span {
+.cj-switch input:checked + .cj-switch-track {
   background: var(--color-ink);
 }
-.cj-switch input:checked + span::after {
+.cj-switch input:checked + .cj-switch-track::after {
   translate: 12px 0;
 }
-.cj-switch input:focus-visible + span {
+.cj-switch input:focus-visible + .cj-switch-track {
   outline: 2px solid var(--color-ink);
   outline-offset: 2px;
 }
@@ -1133,24 +1134,59 @@
   display: none;
 }
 
-/* ---------- dock ---------- */
-.cj-dock {
+/* ---------- the chat unit: thread, live line, dock (one position) ---------- */
+.cj-chatunit {
   position: absolute;
   left: 50%;
   bottom: var(--dock-bottom);
   width: var(--dock-w);
-  height: var(--dock-h);
   translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: var(--z-dock);
+  transition:
+    left calc(var(--dur-dock) * var(--slow)) var(--ease-in-out),
+    width calc(var(--dur-dock) * var(--slow)) var(--ease-in-out),
+    translate calc(var(--dur-dock) * var(--slow)) var(--ease-in-out),
+    opacity var(--dur-chrome);
+}
+.cj-chatunit.is-docked {
+  width: var(--dock-docked-w);
+  translate: 0 0;
+}
+.cj-chatunit.is-docked.is-left {
+  left: 72px;
+}
+.cj-chatunit.is-docked.is-right {
+  left: calc(100% - var(--dock-docked-w) - 72px);
+}
+.cj-dockunit {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cj-dock {
+  height: var(--dock-h);
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 6px 0 6px;
+  padding: 0 6px;
   background: var(--color-chrome);
   border: 1px solid var(--color-border);
   border-radius: 26px;
   box-shadow: var(--shadow-chrome);
-  z-index: var(--z-dock);
-  transition: opacity var(--dur-chrome);
+}
+.cj-dock.is-needs {
+  box-shadow: var(--ring-needs), var(--shadow-chrome);
+}
+.cj-threadchip.is-open {
+  background: var(--color-ink);
+  color: var(--color-ink-on) !important;
+}
+.cj-threadchev {
+  padding: 0 2px;
 }
 .cj-threadchip {
   height: 40px;
@@ -1172,6 +1208,12 @@
   background: none;
   font: inherit;
   font-size: 14px;
+}
+.cj-dock-input:focus-visible {
+  outline: none;
+}
+.cj-dock:focus-within {
+  box-shadow: var(--ring-ink), var(--shadow-chrome);
 }
 .cj-dock-input::placeholder {
   color: var(--color-text-muted);
@@ -1217,7 +1259,8 @@
 /* ---------- the full map ---------- */
 .cj-frame.has-map .cj-rail,
 .cj-frame.has-map .cj-minimap,
-.cj-frame.has-map .cj-dock {
+.cj-frame.has-map .cj-chatunit,
+.cj-frame.has-map .cj-flyout {
   opacity: 0;
   pointer-events: none;
 }
@@ -1426,9 +1469,856 @@
   text-align: center;
 }
 
+/* ---------- rail states ---------- */
+.cj-railbtn.is-open {
+  background: var(--color-ink);
+  color: var(--color-ink-on);
+}
+.cj-railbtn.is-new {
+  animation: cjPop calc(var(--dur-pop) * var(--slow)) var(--ease-pop) both;
+}
+@keyframes cjPop {
+  from {
+    scale: 0.4;
+    opacity: 0;
+  }
+}
+.cj-railcount.is-fail {
+  background: var(--sig-red);
+  border-color: var(--sig-red);
+  color: #fff;
+}
+.cj-railplaced {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 7px;
+  height: 7px;
+  background: var(--color-ink);
+}
+.cj-railbtn.is-open .cj-railplaced {
+  background: var(--color-ink-on);
+}
+.cj-bubble {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 4px;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--color-ink);
+  color: var(--color-ink-on);
+  font-size: 12px;
+  animation: cjRise calc(var(--dur-rise) * var(--slow)) var(--ease-out) 420ms both;
+}
+@keyframes cjRise {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+/* ---------- flyouts ---------- */
+.cj-flyout {
+  position: absolute;
+  top: var(--flyout-top);
+  right: var(--flyout-right);
+  width: var(--flyout-w);
+  max-height: calc(100% - 140px);
+  display: flex;
+  flex-direction: column;
+  background: var(--color-chrome);
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-chrome);
+  box-shadow: var(--shadow-float);
+  z-index: var(--z-flyout);
+  animation: cjRise calc(var(--dur-flyout) * var(--slow)) var(--ease-out) both;
+  overflow: hidden;
+}
+.cj-flyout.is-left {
+  right: auto;
+  left: 64px;
+}
+.cj-flyout-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 12px 10px 14px;
+}
+.cj-flyout-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--color-ink);
+  color: var(--color-ink-on);
+  flex: none;
+}
+.cj-flyout-icon.is-small {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.cj-flyout-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cj-flyout-title strong {
+  font-size: 15px;
+}
+.cj-flyout-title .cj-meta-left {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cj-iconbtn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: none;
+  font-size: 16px;
+  flex: none;
+}
+.cj-iconbtn:hover {
+  background: var(--color-mist);
+}
+.cj-menu {
+  position: absolute;
+  right: 40px;
+  top: 44px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--color-chrome);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-float);
+  z-index: var(--z-popover);
+  animation: cjRise calc(var(--dur-popover) * var(--slow)) var(--ease-out) both;
+}
+.cj-menu button {
+  text-align: left;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+.cj-menu button:hover {
+  background: var(--color-mist);
+}
+.cj-confirm {
+  margin: 0 12px 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-sunken);
+  animation: cjRise 160ms var(--ease-out) both;
+}
+.cj-confirm ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+.cj-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cj-madefrom {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 14px 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--color-mist);
+  font-size: 12px;
+}
+.cj-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 14px 10px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+.cj-chips .cj-chip {
+  border-radius: 15px;
+  height: 30px;
+}
+.cj-flyout-label {
+  padding: 10px 14px 4px;
+}
+.cj-flyout-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  flex: 1;
+}
+.cj-flyout-list li {
+  border-bottom: 1px solid var(--color-hairline);
+}
+.cj-flyout-list li.is-open {
+  background: var(--color-mist);
+}
+.cj-flyout-row {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.cj-flyout-row.is-static {
+  cursor: default;
+}
+.cj-flyout-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cj-flyout-main {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.cj-flyout-sub {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.cj-flyout-actions {
+  padding: 0 14px 10px 14px;
+}
+.cj-flyout-empty {
+  padding: 14px;
+}
+.cj-flyout-input {
+  margin: 0 14px 10px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-btn);
+  font: inherit;
+}
+.cj-flyout-switch {
+  margin: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--color-hairline);
+  justify-content: space-between;
+  color: var(--color-text);
+}
+.cj-flyout-switchtext {
+  flex: 1;
+}
+.cj-flyout-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--color-hairline);
+}
+.cj-flyout-foot .cj-btn.is-ink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cj-badge.is-ring {
+  background: var(--color-chrome);
+  border: 1.5px solid var(--color-ink);
+  border-radius: 9px;
+  height: 22px;
+  font-size: 11px;
+}
+.cj-linkbtn {
+  border: 0;
+  padding: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---------- temporary sections in focus ---------- */
+.cj-canvas.has-temp .cj-section:not(.is-temp),
+.cj-canvas.has-temp .cj-placed,
+.cj-canvas.has-temp .cj-connectors {
+  opacity: var(--dim-temp-focus);
+  filter: saturate(var(--sat-defocus));
+  transition:
+    opacity calc(320ms * var(--slow)),
+    filter calc(320ms * var(--slow));
+}
+.cj-section.is-temp {
+  border: 1.5px dashed var(--color-ink);
+  box-shadow: var(--shadow-float);
+  z-index: 5;
+  animation: cjRise calc(240ms * var(--slow)) var(--ease-out) both;
+}
+.cj-section-chip.is-temp {
+  align-items: center;
+  cursor: default;
+  top: -16px;
+}
+
+/* ---------- objects: arriving, the agent's mark ---------- */
+.cj-obj.is-arriving {
+  animation: cjArrive calc(var(--dur-arrive) * var(--slow)) var(--ease-out) both;
+}
+.cj-obj {
+  cursor: default;
+}
+.cj-agentmark {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-ink);
+  animation: cjPulse calc(var(--dur-pulse) * var(--slow)) var(--ease-out) infinite;
+}
+
+/* ---------- code file and CI ---------- */
+.cj-code.is-file {
+  font-size: 12px;
+  line-height: 20px;
+  padding: 6px 0;
+}
+.cj-code.is-file .cj-codeline {
+  display: block;
+  padding: 0 10px;
+}
+.cj-code.is-file .cj-codeline.is-marked {
+  background: rgba(20, 20, 20, 0.04);
+}
+.cj-mark {
+  display: inline-block;
+  width: 24px;
+}
+.cj-markdot {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--color-ink);
+  color: var(--color-ink-on);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.cj-cifail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--sig-red-tint);
+  border: 1px solid var(--sig-red-edge);
+  color: var(--sig-red-text);
+  font-size: 12px;
+}
+.cj-cifail-link {
+  margin-left: auto;
+  font-weight: 600;
+}
+.cj-cirow {
+  display: grid;
+  grid-template-columns: 62px 1fr auto 96px;
+  gap: 10px;
+  align-items: center;
+  height: 27px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--color-hairline);
+}
+.cj-cirow.is-head {
+  height: 22px;
+  color: var(--color-text-label);
+  font-size: 10px;
+}
+.cj-ci-msg {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cj-ci-jobs {
+  display: flex;
+  gap: 3px;
+}
+.cj-ci-joblabel {
+  width: 12px;
+  font-family: var(--font-mono);
+  text-align: center;
+}
+.cj-job {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #d4d4d0;
+}
+.cj-job.is-fail {
+  background: var(--sig-red);
+}
+.cj-job.is-watch {
+  background: var(--sig-amber);
+}
+.cj-job.is-running {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--color-ink);
+  animation: cjPulse calc(var(--dur-pulse) * var(--slow)) var(--ease-out) infinite;
+}
+.cj-job.is-none {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+.cj-ci-status {
+  text-align: right;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* ---------- the thread, wings, the peek ---------- */
+.cj-defocus {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--z-dock) - 1);
+  background: rgba(242, 244, 246, 0.55);
+  backdrop-filter: saturate(var(--sat-defocus));
+  animation: cjFade calc(var(--dur-defocus) * var(--slow)) var(--ease-out) both;
+}
+.cj-frame.has-thread .cj-rail,
+.cj-frame.has-thread .cj-minimap,
+.cj-frame.has-thread .cj-flyout {
+  opacity: var(--dim-defocus);
+  filter: saturate(var(--sat-defocus));
+}
+.cj-frame.has-peek .cj-defocus {
+  background: rgba(242, 244, 246, 0.85);
+}
+.cj-thread {
+  max-height: min(52vh, 520px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--color-chrome);
+  border: 1px solid var(--color-border);
+  border-radius: var(--r-chrome);
+  box-shadow: var(--shadow-chrome);
+  animation: cjRise calc(var(--dur-rise) * var(--slow)) var(--ease-out) both;
+}
+.cj-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 92%;
+}
+.cj-msg.is-mine {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.cj-msg-body {
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: var(--color-mist);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.cj-msg.is-mine .cj-msg-body {
+  background: var(--color-ink);
+  color: var(--color-ink-on);
+}
+.cj-msg.is-mine .cj-msg-body a {
+  color: inherit;
+}
+.cj-msg.is-action .cj-msg-body {
+  background: none;
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+}
+.cj-msg-attached {
+  margin-left: 6px;
+}
+.cj-marker {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin: 0 2px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--color-chrome);
+  border: 1.5px solid var(--color-ink);
+  color: var(--color-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  vertical-align: 1px;
+  transition: background 120ms;
+}
+.cj-marker.is-hover {
+  background: var(--color-ink);
+  color: var(--color-ink-on);
+}
+.cj-layertag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--color-text-faint);
+}
+.cj-msgcard {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--color-card-edge);
+  border-radius: 10px;
+  background: var(--color-card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.cj-msgcard.is-gap {
+  border-style: dashed;
+}
+.cj-msgcard-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cj-msgcard-actions {
+  display: flex;
+  gap: 6px;
+}
+.cj-wing {
+  position: absolute;
+  top: 80px;
+  width: var(--wing-w);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: var(--z-wings);
+}
+.cj-wing.is-left {
+  left: 72px;
+}
+.cj-wing.is-right {
+  right: 72px;
+}
+.cj-wing-earlier {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.cj-wingcard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  animation: cjFlyIn calc(var(--dur-fly) * var(--slow)) var(--ease-out) both;
+}
+.cj-wing.is-right .cj-wingcard {
+  animation-duration: calc(460ms * var(--slow));
+}
+@keyframes cjFlyIn {
+  from {
+    translate: var(--fx) var(--fy);
+    scale: 0.55;
+    opacity: 0;
+  }
+  60% {
+    opacity: 1;
+  }
+}
+.cj-wingbody.cj-obj {
+  position: relative;
+  display: block;
+  width: var(--wing-w);
+  max-height: 150px;
+  overflow: hidden;
+  box-shadow: var(--shadow-chrome);
+}
+.cj-wingcard.is-hover .cj-wingbody,
+.cj-wingcard:hover .cj-wingbody {
+  box-shadow: var(--ring-ink), var(--shadow-chrome);
+}
+.cj-wingnum {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--color-ink);
+  color: var(--color-ink-on);
+  font-size: 11px;
+  font-weight: 600;
+}
+.cj-wingwhere {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  padding-left: 18px;
+}
+.cj-peek {
+  position: absolute;
+  top: 70px;
+  width: var(--peek-w);
+  z-index: var(--z-wings);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: cjPeekIn calc(var(--dur-peek) * var(--slow)) var(--ease-out) both;
+}
+/* The thread docks on the other side; the card takes the space beside it. */
+.cj-peek.is-from-right {
+  left: calc(72px + var(--dock-docked-w) + max(24px, (100% - 72px - var(--dock-docked-w) - var(--peek-w) - 72px) / 2));
+}
+.cj-peek.is-from-left {
+  right: calc(72px + var(--dock-docked-w) + max(24px, (100% - 72px - var(--dock-docked-w) - var(--peek-w) - 72px) / 2));
+}
+@keyframes cjPeekIn {
+  from {
+    scale: 0.92;
+    translate: 0 10px;
+    opacity: 0;
+  }
+}
+.cj-peek-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 22px;
+}
+.cj-peek-head .cj-wingnum {
+  top: 0;
+  left: 0;
+}
+.cj-peek-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+.cj-peek-body.cj-obj {
+  position: relative;
+  box-shadow: var(--shadow-float);
+  font-size: 14px;
+}
+.cj-switcher {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: var(--color-chrome);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+  animation: cjRise 200ms var(--ease-out) both;
+}
+.cj-switcher button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+}
+.cj-switcher button.is-current {
+  background: var(--color-mist);
+  font-weight: 600;
+}
+.cj-switcher button:disabled {
+  color: var(--color-text-disabled);
+}
+.cj-attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cj-attachchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 4px 0 10px;
+  border-radius: 14px;
+  background: var(--color-chrome);
+  border: 1.5px solid var(--color-ink);
+  font-size: 12.5px;
+  box-shadow: var(--shadow-chrome);
+}
+.cj-attachchip button {
+  border: 0;
+  background: none;
+}
+.cj-atlist {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  width: 280px;
+  background: var(--color-chrome);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-float);
+  animation: cjRise 160ms var(--ease-out) both;
+}
+.cj-atlist button {
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.cj-atlist button:hover {
+  background: var(--color-mist);
+}
+
+/* ---------- the live line ---------- */
+.cj-liveline {
+  height: var(--live-h);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 0 16px;
+  background: var(--color-chrome);
+  border: 1px solid var(--color-border);
+  border-radius: 22px;
+  box-shadow: var(--shadow-chrome);
+  font-size: 13px;
+  animation: cjRise calc(var(--dur-rise) * var(--slow)) var(--ease-out) both;
+}
+.cj-liveline.is-info {
+  border-style: dashed;
+}
+.cj-live-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cj-agentdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-ink);
+  flex: none;
+  animation: cjPulse calc(var(--dur-pulse) * var(--slow)) var(--ease-out) infinite;
+}
+.cj-status-dot.is-none {
+  box-shadow: inset 0 0 0 1.5px var(--color-text-disabled);
+}
+.cj-countdown {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.cj-countdown svg {
+  position: absolute;
+  inset: 0;
+  rotate: -90deg;
+}
+.cj-cd-track {
+  fill: none;
+  stroke: var(--color-border);
+  stroke-width: 2;
+}
+.cj-cd-ring {
+  fill: none;
+  stroke: var(--color-ink);
+  stroke-width: 2;
+  stroke-dasharray: 57;
+  animation: cjCountdown calc(var(--dur-countdown) * var(--slow)) linear both;
+}
+@keyframes cjCountdown {
+  to {
+    stroke-dashoffset: 57;
+  }
+}
+.cj-blip-dot {
+  fill: var(--color-ink);
+  animation: cjPulse calc(var(--dur-pulse) * var(--slow)) var(--ease-out) infinite;
+}
+.cj-blip-ring {
+  fill: none;
+  stroke: var(--color-ink);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cjBlip calc(var(--dur-blip) * var(--slow)) var(--ease-out) infinite;
+}
+@keyframes cjBlip {
+  from {
+    scale: 0.35;
+    opacity: 1;
+  }
+  to {
+    scale: 1.6;
+    opacity: 0;
+  }
+}
+
+/* Carried over from G3 (undesigned.md): deletes waiting for you, a refused write. */
+.cj-overlays {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(560px, calc(100% - 200px));
+  pointer-events: none;
+}
+.cj-overlays > * {
+  pointer-events: auto;
+}
+.cj-overlays .toasts {
+  position: static;
+  transform: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* Loops stop; the agent's dot shows solid. Fades are capped (motion.md 9). */
-  .cj-status.is-working .cj-status-dot {
-    animation: none;
+  .cj-status.is-working .cj-status-dot,
+  .cj-agentdot,
+  .cj-agentmark,
+  .cj-blip-dot,
+  .cj-blip-ring,
+  .cj-job.is-running {
+    animation: none !important;
+  }
+  .cj-cd-ring {
+    animation: none !important;
   }
 }

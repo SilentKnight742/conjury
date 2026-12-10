@@ -114,6 +114,10 @@ class Run:
         self.n: dict[str, int] = {"lumen": self.space}
         self.r: dict[str, int] = {}
         self.profiles: dict[str, int] = {}
+        # --pace applies from the start, except for "working": only once the
+        # agent starts working (so the map arrives at once, then you watch).
+        self.pacing = stage != "working"
+        self.start_delay = 0.0
         # Record id -> its placement on a canvas (what a message refers to).
         self.pl: dict[int, int] = {}
 
@@ -127,13 +131,13 @@ class Run:
         result = await self.client.call_tool(tool, args)
         if result.is_error:
             raise RuntimeError(f"{tool}: {result.content[0].text}")
-        if self.pace:
+        if self.pace and self.pacing:
             await anyio.sleep(self.pace)
         return result.structured_content
 
     async def person(self):
         """A pause before the person acts, so a watched run reads at human speed."""
-        if self.pace:
+        if self.pace and self.pacing:
             await anyio.sleep(self.pace * 4)
 
     async def record(self, node: str, shape: str, cells: dict, source: str, key=None) -> int:
@@ -259,7 +263,8 @@ class Run:
     # ---------- the run ----------
 
     async def play(self, start_delay: float = 0.0):
-        if start_delay:
+        self.start_delay = start_delay
+        if start_delay and self.stage != "working":
             # Say which space this is, then wait for a viewer to open it.
             print(json.dumps({"space": self.space}), flush=True)
             await anyio.sleep(start_delay)
@@ -1310,6 +1315,11 @@ class Run:
         """The agent at work while you watch Python bindings: explanations
         land on this canvas, then it maps Rust wrapper (another canvas)."""
         py = "Python bindings"
+        if self.start_delay:
+            # Say which space this is, then wait for a viewer to open it.
+            print(json.dumps({"space": self.space, "node": self.n[py]}), flush=True)
+            await anyio.sleep(self.start_delay)
+        self.pacing = True
         expl = self.store._one(
             "SELECT id FROM sections WHERE canvas_id = ? AND title = 'Explanations'",
             (self.n[py],),

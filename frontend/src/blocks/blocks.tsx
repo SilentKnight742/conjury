@@ -260,3 +260,98 @@ export function NotPossible({ obj }: BlockProps) {
     </>
   )
 }
+
+/** A file's lines with Explainer marks (a temporary section's one object). */
+export function CodeFileBlock({ obj }: BlockProps) {
+  const f = obj.fields
+  const path = text(f, 'path')
+  const start = Number(val(f, 'start_line') ?? 1)
+  const lines = text(f, 'code').split('\n').slice(0, 40)
+  const marks = new Map(
+    text(f, 'marks')
+      .split(',')
+      .map((m) => m.split(':').map((x) => Number(x.trim())))
+      .filter(([l, n]) => Number.isFinite(l) && Number.isFinite(n))
+      .map(([l, n]) => [l, n] as const),
+  )
+  return (
+    <>
+      <Head
+        mono
+        badge={<Badge>{ext(path) || 'file'}</Badge>}
+        title={<SafeText text={path} />}
+        meta={`lines ${start}–${start + lines.length - 1}`}
+        tags={obj.tags}
+      />
+      <pre className="cj-code is-file">
+        {lines.map((l, i) => {
+          const n = start + i
+          const mark = marks.get(n)
+          return (
+            <span key={i} className={`cj-codeline${mark ? ' is-marked' : ''}`}>
+              <span className="cj-lineno">{n}</span>
+              <span className="cj-mark">{mark ? <span className="cj-markdot">{mark}</span> : null}</span>
+              {l || ' '}
+              {'\n'}
+            </span>
+          )
+        })}
+      </pre>
+      <Footer>
+        <SafeText text={obj.made_by ?? 'Explainer'} /> · {marks.size} {marks.size === 1 ? 'mark' : 'marks'}
+      </Footer>
+    </>
+  )
+}
+
+const JOB_STATE: Record<string, string> = { d: 'done', f: 'fail', w: 'watch', r: 'running', n: 'none' }
+
+/** The latest CI runs on a branch, live, failing one first. */
+export function CiBlock({ obj }: BlockProps) {
+  const f = obj.fields
+  const jobs = text(f, 'jobs').split(/\s+/).filter(Boolean)
+  const runs = text(f, 'runs')
+    .split('\n')
+    .map((l) => l.split(' · '))
+    .filter((p) => p.length >= 3)
+    .slice(0, 12)
+  const failing = text(f, 'failing')
+  const issue = val(f, 'failing_issue')
+  return (
+    <>
+      <Head badge={<Badge>CI</Badge>} title={<SafeText text={text(f, 'title')} />} meta={<SafeText text={text(f, 'live')} />} tags={obj.tags} />
+      {failing && (
+        <div className="cj-cifail">
+          <span className="cj-glyph is-fail" aria-hidden="true" />
+          <SafeText text={failing} />
+          {issue !== undefined && <span className="cj-cifail-link">#{String(issue)} →</span>}
+        </div>
+      )}
+      <div className="cj-cirow is-head">
+        <span className="cj-ci-sha">commit</span>
+        <span className="cj-ci-msg" />
+        <span className="cj-ci-jobs">
+          {jobs.map((j, i) => (
+            <span key={i} className="cj-ci-joblabel">
+              <SafeText text={j.slice(0, 2)} />
+            </span>
+          ))}
+        </span>
+        <span className="cj-ci-status" />
+      </div>
+      {runs.map((r, i) => (
+        <div key={i} className="cj-cirow">
+          <span className="cj-ci-sha mono"><SafeText text={r[0].slice(0, 7)} /></span>
+          <span className="cj-ci-msg"><SafeText text={r[1]} /></span>
+          <span className="cj-ci-jobs">
+            {[...(r[2] ?? '')].slice(0, jobs.length || 8).map((c, j) => (
+              <span key={j} className={`cj-job is-${JOB_STATE[c] ?? 'none'}`} />
+            ))}
+          </span>
+          <span className="cj-ci-status"><SafeText text={r[3] ?? ''} /></span>
+        </div>
+      ))}
+      <Footer><SafeText text={obj.made_by} /></Footer>
+    </>
+  )
+}

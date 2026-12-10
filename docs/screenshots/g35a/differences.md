@@ -1,4 +1,4 @@
-# G3.5a-2 checkpoint 1: screenshots and differences
+# G3.5a-2: screenshots and differences
 
 Every shot comes from `backend/scripts/demo_lumen.py` composing each space
 from the blocks in `docs/design/blocks.md` through the real MCP tools, shown
@@ -19,12 +19,12 @@ is named after the design screen it reproduces (`docs/design/screens/`).
 - **Object widths** follow blocks.md's formula: (width − 32 − (columns −
   1) × 12) ÷ columns. Its worked examples (345, 382) don't follow it; the
   app uses the formula (348, 388).
-- **Not in this checkpoint:** the CI object, Messages (later: needs
-  connectors), Good first issues / Issues · Python (widgets, checkpoint 2),
-  the right rail's widget icons and their flyouts, threads, the live line.
-  The demo data differs where the design shows those (for example
-  "5 issues" badges on map cards; the scripted signals are "windows wheels
-  failing", "3.13 · 1 flaky" and "changed").
+- **Composed per stage.** Each design screen is one moment of one story;
+  the demo plays stages into separate spaces, so a shot shows only what that
+  stage composed (for example the navigation shots have no Issues or CI
+  sections; those are in the widget shots). Messages are later (they need
+  connectors). The scripted signals are "windows wheels failing", "3.13 · 1
+  flaky", "changed" and the fuzz crash on CI.
 - **Fresh marks:** what the agent added carries "added by Claude Code ·
   time" until you have looked at that layer once (S1NoAgent shows it: no
   one had opened that space). The design screens show seen layers.
@@ -50,8 +50,32 @@ is named after the design screen it reproduces (`docs/design/screens/`).
 | `33-task-S4Empty.png` | S4Empty | Only the landing card with "Ask about Examples · or Backspace to go up". The breadcrumb shows the real path (lumen › Python bindings › Examples); the design's header skips Python bindings. |
 | `34-task-S5Fog.png` | S5Fog | Outlines only: How a call travels (not read yet) and Files (14 files · names only, 9 outlines). "Read Go bindings · 14 files"; no time estimate ("about 20 s") because nothing measures it yet. No Issues · Go section (widgets: checkpoint 2). |
 
-## Not reproduced at this checkpoint
+## Widgets, the chat and the live line (checkpoint 2)
 
-W1–W6, C1–C5, the thread flow, K1–K7, S2, S3, S6 (checkpoint 2 or
-G3.5b), and the MotionLab, CjKit and W6Anatomy boards (design boards, not
-app screens).
+| Shot | Design | Differences |
+|---|---|---|
+| `01-widgets-W1Issues.png` | W1Issues | Flyout with filter chips from the issues' labels (All, good first issue, python, docs), the list, the overlay switch, Place on canvas. Tags land on files ("◎ #431") and counts on map cards; the design's chips are "Open · Good first · Blocks v0.9" (the scripted issues carry no milestone). Each row's second line is its labels, not "area · age". |
+| `02-widgets-W1Placed.png` | W1Placed | "Good first issues · placed from Issues · 6" as a lasting board; the rail icon gets its placed mark; the footer reads "On canvas · Issues →" and moved the camera there. |
+| `03-widgets-W2CI.png` | W2CI | The CI object: runs with one square per job, the failing bar first, placed in its own one-column section; the rail shows the red signal badge. The flyout lists the one record (the design's flyout shows jobs). |
+| `04-widgets-W5Reply.png` | W5Reply | The thread with the reply and its widget card (made from tested blocks, Open it, Change it). The thread holds the whole space's General thread, so the earlier Explainer card shows too; wings come from earlier messages. |
+| `05-widgets-W5Output.png` | W5Output | The built widget's flyout ("Made from tested blocks"), 2 open PRs, and "◎ PR #452 · PR #460" tags on cursor.rs. |
+| `06-widgets-W5Nope.png` | W5Nope | The reply says "Not possible yet" with a gap card (what's missing, what it can do instead); no icon is added. |
+| `09-widgets-W4Explain.png` | W4Explain | cursor.rs opens as a temporary section in focus (lines 134–146, numbered marks), the rest dimmed; the Explainer flyout lists the marks. No hover pairing between a mark and its entry yet. |
+| `10-widgets-W6Remove.png` | W6Remove | ⋯ → Remove widget: the confirm block lists what goes (its board, its tags and counts, its icon). |
+| `12-chat-C1Idle.png` | C1Idle | Dock: thread chip, box, scope chip, "/", send. |
+| `13-chat-C2Thread.png` | C2Thread | Full defocus; five numbered wing cards from the objects the reply refers to, alternating left and right; hovering a marker inks its card. Cards fly from their objects (motion; not visible in a still). |
+| `14-chat-C2PeekLeft.png`, `15-chat-C2PeekRight.png` | C2Peek* | The card in the centre with Show on canvas and Ask about it; the thread and the dock docked together on the other side, 460 wide. **Cut:** related cards around the peek (first on the cut list). No Copy button. |
+| `16-chat-C3Working.png` | C3Working | The live line while the agent adds explanations here ("Claude Code is adding to the canvas · in Python bindings ›", Follow). The ink dot marks its object; the minimap blips there. |
+| `17-chat-C3Follow.png` | C3Follow | Following: the camera moved to the explanation the agent just placed and rings it. |
+| `18-chat-C3FollowTo.png` | C3FollowTo | "Following to Rust wrapper…" with the 3 s countdown ring and Cancel. No edge cue at the screen's right edge yet. |
+| `19-chat-C3FollowPaused.png` | C3FollowPaused | Scrolling paused Follow: "Follow paused · Claude Code is in Rust wrapper ›" with Resume. |
+| `20-chat-TFlow-step01.png`, `…step02.png` | Thread flow 1–2 | The General thread at the root and in Python bindings: the same thread, each message with its layer tag. Steps 3–14 need tasks (G3.5b). |
+| `21-chat-C4Writing.png` | C4Writing | A clicked object becomes a chip above the box (ink ring on the object); "@cur" lists the objects on this canvas. |
+| `35-task-S6Narrow.png` | S6Narrow | 1280 × 800 during the working run: the minimap is 280 × 176, the dock and the live line stay 620 wide. |
+
+## Not reproduced
+
+K1–K7, S2 and S3, C5 (needs you) and the thread flow's steps 3–14 need
+tasks (G3.5b). MotionLab, CjKit and W6Anatomy are design boards, not app
+screens. **Cut (from the agreed list):** related cards in the peek. Pinch,
+Space-drag and middle-drag panning and the W5 screens were kept.

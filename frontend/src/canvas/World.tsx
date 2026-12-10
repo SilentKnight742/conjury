@@ -12,7 +12,7 @@
  * The camera moves 1:1 with input (no easing); only asked-for jumps animate.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
-import type { CanvasObject, CanvasSection, LayerCanvas } from '../api/types'
+import type { CanvasNodeCard, CanvasObject, CanvasSection, LayerCanvas } from '../api/types'
 import type { BlockContext } from '../blocks/blocks'
 import { ringOf, timeAgo } from '../blocks/fields'
 import { blockFor } from '../blocks/registry'
@@ -21,11 +21,12 @@ import { NodeCard } from '../blocks/NodeCard'
 import { Glyph } from '../blocks/parts'
 import { SafeText } from '../ui/SafeText'
 import { clampPan, edgeSpeed, zoomAt, type Camera, type Viewport } from './camera'
-import { snap, type Layout, type Rect } from './layout'
+import { snap, type Layout, type Rect, type SectionLayout } from './layout'
 
 export interface WorldProps {
   canvas: LayerCanvas
   sections: CanvasSection[]
+  nodes: CanvasNodeCard[]
   layout: Layout
   cam: Camera
   animate: boolean
@@ -35,7 +36,19 @@ export interface WorldProps {
   connected: boolean
   ringed: number | null
   selected: Set<number>
+  /** Objects attached to the message you are writing (ink ring). */
+  attached: Set<number>
+  /** Objects arriving now, paced: they rise in. */
+  arriving: Set<number>
+  /** Temporary sections in focus, laid out where they opened. */
+  temps: { section: CanvasSection; layout: SectionLayout; widget: string | null }[]
+  /** The agent's object on this canvas while it works (the ink dot). */
+  agentAt: number | null
   ctx: BlockContext
+  /** A click on an object (attaches it while you write). */
+  onObject: (id: number) => void
+  onKeepTemp: (id: number) => void
+  onCloseTemp: (id: number) => void
   /** The camera moved by input: no easing. */
   onCamera: (cam: Camera) => void
   onSelect: (ids: Set<number>) => void
@@ -137,6 +150,9 @@ export function World(p: WorldProps) {
     pointer.current = { x: e.clientX, y: e.clientY }
     const panAnyway = e.button === 1 || space.current
     if (e.button !== 0 && !panAnyway) return
+    // A plain press on an object is a click (it attaches it while you write):
+    // no capture, so the object gets its click.
+    if (!panAnyway && !e.shiftKey && handle?.dataset.drag === 'object') return
     host.current!.setPointerCapture(e.pointerId)
     if (panAnyway || (!e.shiftKey && (!handle || handle.dataset.drag === 'empty'))) {
       setD({ kind: 'pan', sx: e.clientX, sy: e.clientY, cam: camRef.current })
@@ -309,7 +325,7 @@ export function World(p: WorldProps) {
   return (
     <div
       ref={host}
-      className={`cj-canvas${drag?.kind === 'pan' ? ' is-panning' : ''}`}
+      className={`cj-canvas${drag?.kind === 'pan' ? ' is-panning' : ''}${p.temps.length ? ' has-temp' : ''}`}
       data-drag="empty"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -364,8 +380,11 @@ export function World(p: WorldProps) {
                       obj={o}
                       rect={or}
                       ctx={p.ctx}
-                      selected={p.selected.has(o.id)}
+                      selected={p.selected.has(o.id) || p.attached.has(o.id)}
+                      arriving={p.arriving.has(o.id)}
+                      agent={p.agentAt === o.id}
                       observe={observe}
+                      onClick={p.onObject}
                     />
                   )
                 })}
@@ -388,7 +407,7 @@ export function World(p: WorldProps) {
             </section>
           )
         })}
-        {p.canvas.nodes.filter((n) => n.placed).map((n) => {
+        {p.nodes.map((n) => {
           const r = p.layout.nodes.get(n.id)
           if (!r) return null
           return (
@@ -397,6 +416,37 @@ export function World(p: WorldProps) {
             </div>
           )
         })}
+        {p.temps.map(({ section: s, layout: sl, widget }) => (
+          <section
+            key={s.id}
+            className="cj-section is-temp"
+            style={{ left: sl.rect.x, top: sl.rect.y, width: sl.rect.w, height: sl.rect.h }}
+            aria-label={`${s.title} (temporary)`}
+            data-drag="object"
+          >
+            <div className="cj-section-chip is-temp">
+              <span className="cj-section-title"><SafeText text={s.title} /></span>
+              <span className="cj-section-sub">
+                temporary{widget ? <> · opened by <SafeText text={widget} /></> : null} · Esc closes it
+              </span>
+              <button type="button" className="cj-btn is-small is-ink" onPointerDown={(e) => e.stopPropagation()} onClick={() => p.onKeepTemp(s.id)}>
+                Keep on canvas
+              </button>
+              <button type="button" className="cj-iconbtn" aria-label="Close" onPointerDown={(e) => e.stopPropagation()} onClick={() => p.onCloseTemp(s.id)}>
+                ×
+              </button>
+            </div>
+            <div className="cj-section-body">
+              {s.objects.map((o) => {
+                const or = sl.objects.get(o.id)
+                if (!or) return null
+                return (
+                  <ObjectView key={o.id} obj={o} rect={or} ctx={p.ctx} selected={p.attached.has(o.id)} arriving={false} agent={false} observe={observe} onClick={p.onObject} />
+                )
+              })}
+            </div>
+          </section>
+        ))}
         {drag?.kind === 'select' && (
           <div
             className="cj-selectbox"
@@ -413,13 +463,19 @@ function ObjectView({
   rect,
   ctx,
   selected,
+  arriving,
+  agent,
   observe,
+  onClick,
 }: {
   obj: CanvasObject
   rect: Rect
   ctx: BlockContext
   selected: boolean
+  arriving: boolean
+  agent: boolean
   observe: (el: HTMLElement | null) => void
+  onClick: (id: number) => void
 }) {
   const spec = blockFor(obj.block)
   const Block = spec.render
@@ -431,9 +487,11 @@ function ObjectView({
       data-oid={obj.id}
       data-block={obj.block}
       data-drag="object"
-      className={`cj-obj is-${frame}${ring ? ` ring-${ring}` : ''}`}
+      className={`cj-obj is-${frame}${ring ? ` ring-${ring}` : ''}${arriving ? ' is-arriving' : ''}`}
       style={{ left: rect.x, top: rect.y, width: rect.w }}
+      onClick={() => onClick(obj.id)}
     >
+      {agent && <span className="cj-agentmark" aria-label="Claude Code is here" />}
       <Block obj={obj} ctx={ctx} />
       {obj.fresh && ring === 'fresh' && <div className="cj-fresh">added by Claude Code · {timeAgo(obj.fresh.time, ctx.now)}</div>}
     </div>

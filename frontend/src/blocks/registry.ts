@@ -2,7 +2,9 @@
 import type { ReactNode } from 'react'
 import type { CanvasObject } from '../api/types'
 import {
+  CiBlock,
   CodeBlock,
+  CodeFileBlock,
   CommandBlock,
   CommitBlock,
   ExcerptBlock,
@@ -34,6 +36,8 @@ const lines = (obj: CanvasObject, slot: string) => text(obj.fields, slot).split(
 /** Every block in docs/design/blocks.md that this slice draws. */
 export const BLOCKS: Record<string, BlockSpec> = {
   file: { render: FileBlock, estimate: () => 76 },
+  codefile: { render: CodeFileBlock, estimate: (o) => 20 * Math.min(40, lines(o, 'code')) + 80 },
+  ci: { render: CiBlock, estimate: (o) => 27 * rows(o.fields, 'runs').length + 110 },
   code: { render: CodeBlock, estimate: (o) => Math.round(17.8 * Math.min(12, lines(o, 'code')) + 46) },
   command: { render: CommandBlock, estimate: () => 76 },
   note: { render: NoteBlock, estimate: () => 76, frame: 'note' },
@@ -50,7 +54,7 @@ export const BLOCKS: Record<string, BlockSpec> = {
 }
 
 /** Blocks the design has that come with tasks (G3.5b) or connectors (later). */
-export const LATER_BLOCKS = ['diff', 'test_run', 'decision', 'task_record', 'ci', 'message']
+export const LATER_BLOCKS = ['diff', 'test_run', 'decision', 'task_record', 'message']
 
 export function blockFor(key: string): BlockSpec {
   return BLOCKS[key] ?? { render: NotPossible, estimate: () => 90 }

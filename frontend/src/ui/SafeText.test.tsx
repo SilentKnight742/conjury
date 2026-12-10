@@ -1,8 +1,8 @@
 /** Agent and GitHub text is shown as text: no HTML, no images, no fetches. */
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ChatMessages } from '../chat/Chat'
-import type { Message } from '../api/types'
+import { ThreadColumn } from '../chat/Thread'
+import type { ThreadMessage } from '../api/types'
 import { splitLinks } from './links'
 import { SafeText } from './SafeText'
 
@@ -53,19 +53,25 @@ describe('SafeText', () => {
     expect(splitLinks('see https://a.example/x.')).toEqual([{ text: 'see ' }, { url: 'https://a.example/x' }, { text: '.' }])
   })
 
-  it('applies to chat messages from the agent', () => {
+  it('applies to the thread: messages, layer tags and cards', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
-    const msg: Message = {
+    const msg: ThreadMessage = {
       id: 1,
       author: 'agent:1',
       time: 0,
       kind: 'reply',
-      text: { value: NASTY, mark: 'outside' },
+      text: { value: `${NASTY} [1]`, mark: 'outside' },
       reply_to: null,
+      layer: { id: 2, title: '<img src=x onerror=alert(4)>' },
+      refs: [],
+      card: { type: 'gap', asked_for: '<script>alert(5)</script>', missing: 'connector', words: null, did_instead: '![x](https://evil.example/y.png)' },
     }
-    const { container } = render(<ChatMessages messages={[msg]} />)
+    const { container } = render(<ThreadColumn messages={[msg]} hover={null} onHover={() => undefined} onOpenWidget={() => undefined} onChangeWidget={() => undefined} />)
     expect(container.querySelector('img, script, iframe')).toBeNull()
     expect(container.textContent).toContain('<script>alert(2)</script>')
+    expect(container.textContent).toContain('<img src=x onerror=alert(4)>')
+    expect(container.textContent).toContain('Not possible yet')
+    for (const a of container.querySelectorAll('a')) expect(a.getAttribute('href')).toMatch(/^https:\/\//)
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 })

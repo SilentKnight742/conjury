@@ -87,7 +87,10 @@ export function Minimap({
   onWhole,
   onStart,
   onExpand,
+  blip,
 }: {
+  /** Where the agent acts on this canvas: a pulsing dot and a blip. */
+  blip?: Rect | null
   layout: Layout
   sections: CanvasSection[]
   nodes: CanvasNodeCard[]
@@ -170,6 +173,12 @@ export function Minimap({
         aria-label="The canvas from above"
       >
         <Silhouette layout={layout} sections={sections} nodes={nodes} unit={unit} />
+        {blip && (
+          <g className="cj-blip" aria-hidden="true">
+            <circle cx={blip.x + blip.w / 2} cy={blip.y + blip.h / 2} r={5 * unit} className="cj-blip-ring" />
+            <circle cx={blip.x + blip.w / 2} cy={blip.y + blip.h / 2} r={3 * unit} className="cj-blip-dot" />
+          </g>
+        )}
         <rect className={`cj-minimap-view${whole ? ' is-hidden' : ''}`} {...rect(seen)} strokeWidth={1.5 * unit} rx={4 * unit} />
       </svg>
       <button type="button" className="cj-minimap-expand" onClick={onExpand} aria-label="Full map (M)" title="Full map · M">
@@ -192,7 +201,7 @@ export function Minimap({
         <label className="cj-switch">
           Scroll zooms
           <input type="checkbox" role="switch" checked={scrollZooms} onChange={(e) => onScrollZooms(e.target.checked)} />
-          <span aria-hidden="true" />
+          <span className="cj-switch-track" aria-hidden="true" />
         </label>
       </div>
     </div>
