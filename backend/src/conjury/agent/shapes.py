@@ -18,8 +18,24 @@ BUILT = "core.built"
 # The person entered a node: their go-ahead to map its next layer lightly.
 VISIT = "core.visit"
 MAPPED = "core.mapped"
+# Working on code: a task the person approved, an edit outside its files the
+# agent asks for, and the handoff (what changed, checked against the scope).
+TASK = "core.task"
+SCOPE_REQUEST = "core.scope_request"
+HANDOFF = "core.handoff"
 
-RESERVED_SHAPES = {QUESTION, OUTLINE, ITEM, MESSAGE, GAP, DELETE_REQUEST, VISIT}
+RESERVED_SHAPES = {
+    QUESTION,
+    OUTLINE,
+    ITEM,
+    MESSAGE,
+    GAP,
+    DELETE_REQUEST,
+    VISIT,
+    TASK,
+    SCOPE_REQUEST,
+    HANDOFF,
+}
 RESERVED_LINKS = {BUILT, MAPPED}
 
 SHAPES: list[tuple[str, list[dict]]] = [
@@ -87,6 +103,8 @@ SHAPES: list[tuple[str, list[dict]]] = [
             # A card under the reply: the widget it built, or the gap it hit.
             {"name": "widget", "kind": "number"},
             {"name": "gap", "kind": "number"},
+            # A task, scope request or handoff this message carries as a card.
+            {"name": "card", "kind": "number"},
         ],
     ),
     (
@@ -130,6 +148,56 @@ SHAPES: list[tuple[str, list[dict]]] = [
                 "required": True,
                 "choices": ["pending", "confirmed", "declined"],
             },
+        ],
+    ),
+]
+
+
+SHAPES += [
+    (
+        "task",
+        [
+            {"name": "issue", "kind": "number", "min": 1},
+            {"name": "title", "kind": "text", "required": True, "max_len": 200},
+            # The files the task may change, one repo path per line.
+            {"name": "files", "kind": "text", "required": True, "max_len": 4000},
+            {"name": "plan", "kind": "text", "max_len": 2000},
+            {"name": "reason", "kind": "text", "max_len": 500},
+            {
+                "name": "status",
+                "kind": "choice",
+                "required": True,
+                "choices": ["proposed", "approved", "declined", "running", "handed_off"],
+            },
+            # The task session's connection, once the person starts it.
+            {"name": "connection", "kind": "number"},
+        ],
+    ),
+    (
+        "scope_request",
+        [
+            {"name": "task", "kind": "number", "required": True},
+            {"name": "files", "kind": "text", "required": True, "max_len": 2000},
+            {"name": "reason", "kind": "text", "required": True, "max_len": 500},
+            {
+                "name": "status",
+                "kind": "choice",
+                "required": True,
+                "choices": ["pending", "approved", "declined"],
+            },
+        ],
+    ),
+    (
+        "handoff",
+        [
+            {"name": "task", "kind": "number", "required": True},
+            # `git diff --stat` as the agent reported it.
+            {"name": "stat", "kind": "text", "required": True, "max_len": 6000},
+            # Conjury's check: changed files outside the scope, one per line.
+            {"name": "outside", "kind": "text", "max_len": 4000},
+            {"name": "files", "kind": "text", "max_len": 4000},
+            {"name": "branch", "kind": "text", "max_len": 120},
+            {"name": "summary", "kind": "text", "max_len": 1000},
         ],
     ),
 ]

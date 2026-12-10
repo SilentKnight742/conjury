@@ -58,6 +58,11 @@ TOOLS = {
     "post_message": ["node", "text", "source", "kind", "reply_to", "refs", "widget", "gap"],
     "report_gap": ["asked_for", "missing", "node"],
     "request_delete": ["target_type", "target_id", "reason", "source"],
+    "propose_task": ["node", "title", "files", "issue", "plan", "reason", "reply_to"],
+    "report_change": ["file", "diff", "reason", "step"],
+    "report_test_run": ["title", "rows", "ran", "excerpt"],
+    "request_scope_change": ["files", "reason"],
+    "report_handoff": ["stat", "summary", "branch"],
 }
 
 
@@ -68,7 +73,7 @@ def test_tools_never_crash():
         for _ in range(6):
             args = {p: rng.choice(ODD) for p in params if rng.random() < 0.8}
             if name == "wait_for_user":
-                args = {"timeout_s": rng.choice([0, -5, "x", None, 51])}
+                args = {"timeout_s": rng.choice([0, -5, "x", None, 601])}
             result = agent.raw(name, **args)
             text = result.content[0].text if result.content else ""
             assert "internal error" not in text, (name, args, text)

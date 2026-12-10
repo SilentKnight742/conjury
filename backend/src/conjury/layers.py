@@ -893,7 +893,7 @@ def _related(store: Store, actor: str, tree: _Tree, target: dict) -> list[dict]:
     return out
 
 
-def thread(store: Store, actor: str, space_id: int) -> dict:
+def thread(store: Store, actor: str, space_id: int, desk=None) -> dict:
     """The General thread: every message of the space, oldest first, each
     with its layer tag, the canvas objects it refers to (numbered: the wing
     cards) and the card under it (a widget built, a gap hit). Threads per
@@ -950,7 +950,10 @@ def thread(store: Store, actor: str, space_id: int) -> dict:
         card = None
         widget_id = cells.get("widget", {}).get("value")
         gap_id = cells.get("gap", {}).get("value")
-        if widget_id:
+        record_card = cells.get("card", {}).get("value")
+        if record_card and desk is not None:
+            card = desk.card(actor, int(record_card))
+        elif widget_id:
             w = store._one("SELECT * FROM widgets WHERE id = ?", (widget_id,))
             if w is not None:
                 wd = _widget(w)

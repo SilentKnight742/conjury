@@ -14,7 +14,7 @@ import json
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, Path, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -498,9 +498,11 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     def connect_agent(space_id: Id, who: Actor, body: NewConnection | None = None):
         conn, token = connections.create(who, space_id, (body or NewConnection()).label)
         url = f"{settings.public_url}/mcp"
+        # docs/run.md: the mapping session runs from run/mapping, whose
+        # .mcp.json reads the token from ${CONJURY_TOKEN}: pasted, never saved.
         command = (
-            f"claude mcp add --transport http conjury {url} "
-            f'--header "Authorization: Bearer {token}"'
+            "cd run/mapping && read -rsp 'Conjury token: ' CONJURY_TOKEN && echo && "
+            "export CONJURY_TOKEN && claude /mcp__conjury__map"
         )
         # The token is shown once; only its hash is kept.
         return {"connection": conn, "token": token, "url": url, "command": command}
@@ -550,7 +552,7 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
 
     @app.get("/api/spaces/{space_id}/thread")
     def thread(space_id: Id, who: Actor):
-        return layers.thread(store, who, space_id)
+        return layers.thread(store, who, space_id, desk)
 
     @app.post("/api/widgets/{widget_id}/place", status_code=201)
     def place_widget(widget_id: Id, body: PlaceWidget, who: Actor):
@@ -579,6 +581,50 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     @app.post("/api/delete-requests/{request_id}/decline")
     def decline_delete(request_id: Id, who: Actor):
         return {"event": desk.decline_delete(who, request_id)}
+
+    # ---------- working on code (tasks) ----------
+
+    @app.get("/api/spaces/{space_id}/tasks")
+    def tasks(space_id: Id, who: Actor):
+        return desk.tasks(who, space_id)
+
+    @app.post("/api/tasks/{task_id}/approve")
+    def approve_task(task_id: Id, who: Actor):
+        return {"event": desk.decide_task(who, task_id, True)}
+
+    @app.post("/api/tasks/{task_id}/decline")
+    def decline_task(task_id: Id, who: Actor):
+        return {"event": desk.decide_task(who, task_id, False)}
+
+    @app.post("/api/tasks/{task_id}/session", status_code=201)
+    def start_task_session(task_id: Id, who: Actor):
+        # The token is returned once, for scripts/task_session.py; only its
+        # hash is kept.
+        out = desk.start_task_session(who, task_id)
+        out["url"] = f"{settings.public_url}/mcp"
+        return out
+
+    @app.get("/api/agent/task")
+    def agent_task(authorization: str = Header(default="", max_length=300)):
+        """For scripts/task_session.py: the task a task token is bound to and
+        its scope. Authenticated by the agent token, like /mcp."""
+        token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else None
+        try:
+            conn = connections.authenticate(token)
+        except Unauthorised:
+            raise HTTPException(401, "unknown or removed token") from None
+        brief = desk.task_brief(conn)
+        if brief is None:
+            raise HTTPException(404, "this token is not a task session")
+        return brief
+
+    @app.post("/api/scope-requests/{request_id}/approve")
+    def approve_scope(request_id: Id, who: Actor):
+        return {"event": desk.decide_scope(who, request_id, True)}
+
+    @app.post("/api/scope-requests/{request_id}/decline")
+    def decline_scope(request_id: Id, who: Actor):
+        return {"event": desk.decide_scope(who, request_id, False)}
 
     # ---------- queries and attention ----------
 

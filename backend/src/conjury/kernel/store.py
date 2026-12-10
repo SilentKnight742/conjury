@@ -345,10 +345,12 @@ _OP_MODELS: dict[str, type[BaseModel]] = {
 # What an agent may not do itself, whatever its grants.
 AGENT_DELETES = ("delete_node", "delete_record", "unlink")
 SOURCED = ("create_record", "set_cell", "link")
-# `self`: the agent's own words. Otherwise where an outside value came from.
+# `self`: the agent's own words. Otherwise where an outside value came from;
+# `local:clone#task12`: the person's local clone, as a task session reported it.
 SOURCE_PATTERN = re.compile(
     r"^(self"
     r"|github:[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}(#[0-9]{1,9}|/[^\s]{1,250})?"
+    r"|local:clone#task[0-9]{1,9}"
     r"|url:https?://[^\s]{1,250})$"
 )
 

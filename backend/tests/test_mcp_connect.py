@@ -31,6 +31,11 @@ TOOLS = {
     "post_message",
     "report_gap",
     "request_delete",
+    "propose_task",
+    "report_change",
+    "report_test_run",
+    "request_scope_change",
+    "report_handoff",
 }
 
 
@@ -91,10 +96,9 @@ def test_http_token_gate_and_command():
     client, _ = make_client()
     with client:
         sid, made = _space_and_token(client)
-        assert made["command"] == (
-            "claude mcp add --transport http conjury http://127.0.0.1:8000/mcp "
-            f'--header "Authorization: Bearer {made["token"]}"'
-        )
+        # The token is never in the command: it is pasted at a hidden prompt.
+        assert made["token"] not in made["command"]
+        assert made["command"].endswith("claude /mcp__conjury__map")
         assert client.post("/mcp", json=INIT, headers=MCP_HEADERS).status_code == 401
         bad = {**MCP_HEADERS, "Authorization": "Bearer cj_nope"}
         assert client.post("/mcp", json=INIT, headers=bad).status_code == 401

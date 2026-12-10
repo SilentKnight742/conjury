@@ -291,6 +291,40 @@ SHAPES: list[tuple[str, dict[str, str], list[dict]]] = [
         ],
     ),
     (
+        # A change the agent made in the person's clone, during a task
+        # (report_change); one per file, updated as the file changes.
+        "diff",
+        {"one": "diff", "many": "diffs"},
+        [
+            {"name": "path", "kind": "text", "required": True, "max_len": 300},
+            # Unified diff of that file (agent-reported, never applied).
+            {"name": "diff", "kind": "text", "required": True, "max_len": 20000},
+            {"name": "added", "kind": "number", "min": 0},
+            {"name": "removed", "kind": "number", "min": 0},
+            {"name": "reason", "kind": "text", "max_len": 500},
+            {"name": "task", "kind": "number"},
+            {"name": "step", "kind": "text", "max_len": 60},
+            {"name": "as_of", "kind": "datetime"},
+        ],
+    ),
+    (
+        # The result of a test run during a task (report_test_run).
+        "test_run",
+        {"one": "test run", "many": "test runs"},
+        [
+            # "Test run · 11:21" or the command's name.
+            {"name": "title", "kind": "text", "required": True, "max_len": 200},
+            # One test per line: "name · passed|failed|skipped · reason".
+            {"name": "rows", "kind": "text", "required": True, "max_len": 6000},
+            {"name": "passed", "kind": "number", "min": 0},
+            {"name": "failed", "kind": "number", "min": 0},
+            {"name": "command", "kind": "text", "max_len": 300},
+            {"name": "excerpt", "kind": "text", "max_len": 4000},
+            {"name": "task", "kind": "number"},
+            {"name": "as_of", "kind": "datetime"},
+        ],
+    ),
+    (
         "note",
         {"one": "note", "many": "notes"},
         [
@@ -409,8 +443,9 @@ WIDGET_TEMPLATES = [
 
 # The canvas blocks (docs/design/blocks.md): which records or nodes each
 # draws, the fields it can't do without, and whether its footer says which
-# widget made it (made_by). Diffs, test runs, decision and task records come
-# with tasks (G3.5b); the Message block needs connectors (later).
+# widget made it (made_by). Diffs and test runs come from a task session
+# (report_change, report_test_run); decision and task records come later, and
+# the Message block needs connectors (later).
 FILE = f"{MOD}.file"
 BLOCKS = {
     "file": {"shapes": {f"{MOD}.code_reference"}, "node_kinds": {FILE}, "required": ["path"]},
@@ -437,6 +472,8 @@ BLOCKS = {
     "person": {"shapes": {f"{MOD}.person"}, "required": ["handle", "role"], "footer": True},
     "excerpt": {"shapes": {f"{MOD}.excerpt"}, "required": ["title", "text"]},
     "commit": {"shapes": {f"{MOD}.change"}, "required": ["when", "what"]},
+    "diff": {"shapes": {f"{MOD}.diff"}, "required": ["path", "diff"], "footer": True},
+    "test_run": {"shapes": {f"{MOD}.test_run"}, "required": ["title", "rows"], "footer": True},
     # The layer's children and how they connect (the root's MAP object).
     "map": {"node_kinds": {f"{MOD}.repo", f"{MOD}.area", f"{MOD}.part"}},
 }
@@ -457,6 +494,8 @@ DEFAULT_VIEWS = {
     f"{MOD}.excerpt": "excerpt",
     f"{MOD}.change": "commit",
     f"{MOD}.ci_runs": "ci",
+    f"{MOD}.diff": "diff",
+    f"{MOD}.test_run": "test_run",
 }
 
 

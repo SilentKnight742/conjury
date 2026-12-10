@@ -38,6 +38,16 @@ CREATE TABLE IF NOT EXISTS agent_connections (
 CREATE INDEX IF NOT EXISTS agent_connections_space ON agent_connections (space_id);
 """
 
+# Columns added after G2, for databases made before them.
+LATER_COLUMNS = {
+    # A task session: the task it works on (its writes are limited to it).
+    "task_id": "INTEGER",
+    # When it last did something other than wait (the idle clock).
+    "active_at": "INTEGER",
+    # It stopped waiting after the idle time; any call resumes it.
+    "paused_at": "INTEGER",
+}
+
 COUNTERS = ("calls", "writes", "outlines", "messages", "gaps")
 
 
@@ -57,6 +67,7 @@ class Connection:
     space_id: int
     label: str
     created_by: str
+    task: int | None = None
 
     @property
     def actor(self) -> str:
@@ -68,7 +79,7 @@ def _hash(token: str) -> str:
 
 
 def _row(r) -> Connection:
-    return Connection(r["id"], r["space_id"], r["label"], r["created_by"])
+    return Connection(r["id"], r["space_id"], r["label"], r["created_by"], r["task_id"])
 
 
 class Connections:
@@ -76,10 +87,16 @@ class Connections:
         self.store = store
         self.settings = settings
         store.ensure_schema(SCHEMA)
+        have = {r["name"] for r in store._all("PRAGMA table_info(agent_connections)")}
+        for name, kind in LATER_COLUMNS.items():
+            if name not in have:
+                store.ensure_schema(f"ALTER TABLE agent_connections ADD COLUMN {name} {kind}")
 
     # ---------- the person's side ----------
 
-    def create(self, user: str, space_id: int, label: str = "Claude Code") -> tuple[dict, str]:
+    def create(
+        self, user: str, space_id: int, label: str = "Claude Code", task: int | None = None
+    ) -> tuple[dict, str]:
         """A new connection and its token (returned once, never stored)."""
         root = self.store._one(
             "SELECT id FROM nodes WHERE id = ? AND parent_id IS NULL", (space_id,)
@@ -92,9 +109,9 @@ class Connections:
         with self.store.atomic():
             cur = self.store._x(
                 """INSERT INTO agent_connections (space_id, token_hash, label, created_by,
-                                                  created_at, cursor)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (space_id, _hash(token), label, user, now, last),
+                                                  created_at, cursor, task_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (space_id, _hash(token), label, user, now, last, task),
             )
             conn_id = cur.lastrowid
         try:
@@ -137,6 +154,8 @@ class Connections:
             "last_seen": r["last_seen"],
             "revoked": r["revoked_at"] is not None,
             "connected": self._live(r),
+            "paused": self._paused(r),
+            "task": r["task_id"],
             "counts": {k: r[k] for k in COUNTERS},
         }
 
@@ -149,9 +168,13 @@ class Connections:
         return [self.describe(r["id"]) for r in rows]
 
     def _live(self, r) -> bool:
-        if r["revoked_at"] is not None or r["last_seen"] is None:
+        if r["revoked_at"] is not None or r["last_seen"] is None or self._paused(r):
             return False
         return self.store._clock() - r["last_seen"] <= self.settings.agent_presence_s * 1000
+
+    @staticmethod
+    def _paused(r) -> bool:
+        return r["revoked_at"] is None and r["paused_at"] is not None
 
     def presence(self, space_id: int) -> dict:
         rows = self.store._all(
@@ -159,8 +182,17 @@ class Connections:
             "ORDER BY last_seen DESC",
             (space_id,),
         )
+        rows = [r for r in rows if r["task_id"] is None] + [r for r in rows if r["task_id"]]
         live = [r for r in rows if self._live(r)]
         if not live:
+            # The mapping session stopped waiting after the idle time.
+            if rows and self._paused(rows[0]):
+                return {
+                    "connected": False,
+                    "paused": True,
+                    "connection": rows[0]["id"],
+                    "resume": "/mcp__conjury__map",
+                }
             return {"connected": False}
         r = live[0]
         return {
@@ -168,6 +200,10 @@ class Connections:
             "connection": r["id"],
             "label": r["label"],
             "last_seen": r["last_seen"],
+            "task": r["task_id"],
+            "sessions": [
+                {"connection": x["id"], "label": x["label"], "task": x["task_id"]} for x in live
+            ],
         }
 
     # ---------- the agent's side ----------
@@ -180,10 +216,26 @@ class Connections:
             raise Unauthorised()
         return _row(r)
 
-    def touch(self, conn: Connection):
+    def touch(self, conn: Connection, active: bool = False):
+        """Seen now; `active`: it did something besides waiting (resets the
+        idle clock). Any call ends a pause."""
+        now = self.store._clock()
         with self.store.atomic():
             self.store._x(
-                "UPDATE agent_connections SET last_seen = ? WHERE id = ?",
+                "UPDATE agent_connections SET last_seen = ?, paused_at = NULL, "
+                "active_at = CASE WHEN ? OR active_at IS NULL THEN ? ELSE active_at END "
+                "WHERE id = ?",
+                (now, active, now, conn.id),
+            )
+
+    def idle_ms(self, conn: Connection) -> int:
+        r = self.store._one("SELECT active_at FROM agent_connections WHERE id = ?", (conn.id,))
+        return self.store._clock() - (r["active_at"] or self.store._clock())
+
+    def pause(self, conn: Connection):
+        with self.store.atomic():
+            self.store._x(
+                "UPDATE agent_connections SET paused_at = ? WHERE id = ?",
                 (self.store._clock(), conn.id),
             )
 

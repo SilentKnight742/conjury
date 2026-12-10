@@ -25,8 +25,10 @@ from ..kernel import Refused, Store
 from ..kernel import ops as O
 from ..kernel.query import run_query
 from ..kernel.store import NotFound, Refusal
+from ..mods.playbook import playbook
 from . import shapes as S
 from .connections import Connection, Connections, LimitReached
+from .tasks import TaskDesk, message_routes
 
 RULES = """\
 You are building a Conjury space for the person's brief, through these tools only.
@@ -56,10 +58,43 @@ creates, checks, builds) with a label saying what flows.
 10. The canvas holds what is at a layer: create_section (a size, never coordinates), then \
 add_to_canvas. You cannot move or remove what is placed; the person can.
 11. Add widgets only when the person asks (add_widget, in_reply_to their message), and say \
-so in chat, naming the right rail."""
+so in chat, naming the right rail.
+12. The full playbook is get_brief's "playbook" (also the resource conjury://playbook). \
+Follow it. Never end your turn: after every action call wait_for_user again, until it \
+returns "paused"."""
 
 MAX_QUESTIONS = 3
 MAX_ITEMS = 20
+
+
+ISSUE = "code.issue"
+
+
+def _norm(text) -> str:
+    return " ".join("".join(ch for ch in str(text).lower() if ch.isalnum() or ch.isspace()).split())
+
+
+def _check_issue_summary(store: Store, op: dict):
+    """An issue's summary says what the problem is, in one line; the title
+    repeated (or nearly so) is refused."""
+    if op["op"] == "create_record":
+        cells = op.get("cells") or {}
+        summary, title = cells.get("summary"), cells.get("title")
+    elif op.get("slot") in ("summary", "title"):
+        r = store._record_view(op["record"])
+        values = _values(r)
+        values[op["slot"]] = op.get("value")
+        summary, title = values.get("summary"), values.get("title")
+    else:
+        return
+    if not summary or not title:
+        return
+    s, t = _norm(summary), _norm(title)
+    if s == t or (t and s.startswith(t) and len(s) - len(t) < 12):
+        raise Refusal(
+            "issue.summary_repeats_title",
+            "an issue's summary says what goes wrong in one line, not the title again",
+        )
 
 
 class DeskError(Exception):
@@ -133,7 +168,7 @@ def _shape_key(shape_ref: str) -> str:
     return shape_ref.split("@")[0]
 
 
-class Desk:
+class Desk(TaskDesk):
     def __init__(self, store: Store, connections: Connections, settings: Settings):
         self.store = store
         self.connections = connections
@@ -259,6 +294,7 @@ class Desk:
         *,
         create: tuple[int, str, int, str] | None = None,
         conversation: frozenset[str] = frozenset(),
+        extra=None,
     ):
         """The outline gate for one agent call. `create` = (parent, title, the
         outline item or visit that allows it, the reserved link kind that
@@ -290,6 +326,8 @@ class Desk:
 
         def policy(op: dict, wrote: list[int]):
             name = op["op"]
+            if extra is not None:
+                extra(op, wrote)
             if name == "create_node":
                 if create and (op["parent"], op["title"]) == create[:2]:
                     new_nodes.add(op["id"])
@@ -326,6 +364,8 @@ class Desk:
                 shape = _shape_key(op["shape"])
             elif name == "set_cell":
                 shape = record_shape(op["record"])
+            if shape == ISSUE:
+                _check_issue_summary(self.store, op)
             if shape in S.RESERVED_SHAPES:
                 if shape in conversation:
                     return
@@ -362,6 +402,14 @@ class Desk:
             "brief": cells,
             "you": {"actor": conn.actor, "on_behalf_of": conn.created_by},
             "rules": RULES,
+            "playbook": playbook(self.store),
+            "wait": {
+                "timeout_s": self.settings.agent_wait_s,
+                "pauses_after_idle_s": self.settings.agent_idle_s,
+            },
+            "session": "task" if conn.task is not None else "mapping",
+            "task": self.task_brief(conn),
+            "resume": self.resume(conn),
             "questions": self.questions_view(conn.space_id),
             "outline": {
                 "approved": self._approved_items(conn.space_id),
@@ -380,6 +428,48 @@ class Desk:
                 },
             },
         }
+
+    def resume(self, conn: Connection) -> dict | None:
+        """What is left undone, for an agent that comes back after a drop or a
+        pause: the person's unanswered messages (routed to this session),
+        entered layers not mapped yet, and open requests. None when nothing is
+        left."""
+        space = conn.space_id
+        replied = {_values(r).get("reply_to") for r in self._records(space, S.MESSAGE)} - {None}
+        unanswered = []
+        for r in self._records(space, S.MESSAGE):
+            v = _values(r)
+            if v.get("kind") != "user" or r["id"] in replied:
+                continue
+            if not message_routes(self, conn, str(v["text"])):
+                continue
+            cells = {c["slot"]: c for c in r["cells"]}
+            unanswered.append(
+                {"message_id": r["id"], "node": r["node_id"], "text": marked_cell(cells["text"])}
+            )
+        out: dict[str, Any] = {"unanswered_messages": unanswered[-20:]}
+        if conn.task is None:
+            unmapped = []
+            for e in self.entered(space):
+                row = self.store._one("SELECT explored FROM nodes WHERE id = ?", (e["node"],))
+                if row and row["explored"] != "mapped":
+                    unmapped.append(e)
+            out["entered_not_mapped"] = unmapped
+            out["pending_outline"] = any(o["status"] == "proposed" for o in self._outlines(space))
+            out["tasks"] = [
+                {"id": t["id"], "issue": t["issue"], "status": t["status"]}
+                for t in self.tasks(conn.created_by, space)
+                if t["status"] in ("proposed", "approved", "running")
+            ]
+        else:
+            out["scope_requests"] = [
+                {"id": r["id"], **_values(r)}
+                for r in self._records(space, S.SCOPE_REQUEST)
+                if int(_values(r)["task"]) == conn.task
+            ]
+        if not any(out.values()):
+            return None
+        return out
 
     def questions_view(self, space_id: int) -> list[dict]:
         out = []
@@ -889,6 +979,19 @@ class Desk:
         return items, last
 
     def _item_for(self, conn: Connection, ev: dict, o: dict) -> list[dict]:
+        items = self._item_for_any(conn, ev, o)
+        if conn.task is not None:
+            # A task session hears its own scope decisions and the messages
+            # that name its issue; the mapping session hears everything else.
+            return [
+                i
+                for i in items
+                if i["type"] == "message"
+                or (i["type"] == "scope_decision" and i["task"] == conn.task)
+            ]
+        return [i for i in items if i["type"] != "scope_decision"]
+
+    def _item_for_any(self, conn: Connection, ev: dict, o: dict) -> list[dict]:
         if o["op"] == "create_record" and _shape_key(o["shape"]) == S.VISIT:
             node = self.store._one(
                 "SELECT id, title, kind, explored FROM nodes WHERE id = ?", (o["node"],)
@@ -909,6 +1012,8 @@ class Desk:
                 }
             ]
         if o["op"] == "create_record" and _shape_key(o["shape"]) == S.MESSAGE:
+            if not message_routes(self, conn, str(o["cells"]["text"])):
+                return []
             node = self.store._one("SELECT title FROM nodes WHERE id = ?", (o["node"],))
             return [
                 {
@@ -938,6 +1043,33 @@ class Desk:
             ]
         if r["shape"] == S.OUTLINE and o["slot"] == "status":
             return [{"type": "outline_decision", "outline": self._outline(r), "event_id": ev["id"]}]
+        if r["shape"] == S.TASK and o["slot"] == "status":
+            v = _values(r)
+            return [
+                {
+                    "type": "task_decision",
+                    "task_id": r["id"],
+                    "issue": v.get("issue"),
+                    "status": v["status"],
+                    "event_id": ev["id"],
+                    "next": "approved: the person starts the task session in their clone; "
+                    "you keep mapping and answering chat"
+                    if v["status"] == "approved"
+                    else None,
+                }
+            ]
+        if r["shape"] == S.SCOPE_REQUEST and o["slot"] == "status":
+            v = _values(r)
+            return [
+                {
+                    "type": "scope_decision",
+                    "request_id": r["id"],
+                    "task": int(v["task"]),
+                    "files": [f for f in v["files"].splitlines() if f],
+                    "status": v["status"],
+                    "event_id": ev["id"],
+                }
+            ]
         if r["shape"] == S.DELETE_REQUEST and o["slot"] == "status":
             v = _values(r)
             return [
