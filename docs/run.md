@@ -22,7 +22,8 @@ There are two kinds of Claude Code session:
   `localhost:5173`).
 - Claude Code 2.1 or later (`claude --version`).
 - Docker, for GitHub's MCP server (`ghcr.io/github/github-mcp-server`, run
-  with `GITHUB_READ_ONLY=1`: it exposes read tools only).
+  with `--read-only`: it exposes read tools only, and logs `readOnly=true`
+  when it starts).
 - For task sessions on Linux: `bubblewrap` and `socat` (Claude Code's
   sandbox): `sudo apt-get install bubblewrap socat`.
 - **A GitHub token for reading.** Make a *fine-grained* personal access
