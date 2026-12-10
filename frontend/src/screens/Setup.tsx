@@ -68,11 +68,13 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
         <>
           <h3><span className="step-n">1</span> This space's MCP address</h3>
           <Copyable label="MCP address" text={made.url} />
-          <h3><span className="step-n">2</span> Add it to Claude Code</h3>
+          <h3><span className="step-n">2</span> Copy the token</h3>
+          <Copyable label="Token" text={made.token} />
+          <h3><span className="step-n">3</span> Start Claude Code, from the Conjury folder</h3>
           <Copyable label="Claude Code command" text={made.command} />
           <p className="hint">
-            Shown once. Claude Code keeps this token in plain text in its config; remove the connection here when you are done
-            and the token stops working.
+            Shown once. Paste the token when the command asks: it stays in that shell, never in a file. Export GITHUB_TOKEN
+            first (a read-only token; docs/run.md). Remove the connection here when you are done and the token stops working.
           </p>
         </>
       ) : (
@@ -88,7 +90,7 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
           {connect.error && <p className="error-line" role="alert">{describeError(connect.error)}</p>}
         </div>
       )}
-      <h3><span className="step-n">{made ? 3 : '·'}</span> Status</h3>
+      <h3><span className="step-n">{made ? 4 : '·'}</span> Status</h3>
       {connected ? (
         <div className="status-bar is-connected" role="status">
           <span className="dot" aria-hidden="true" /> Claude Code connected · session {String(status.agent.connection ?? '').padStart(4, '0')}

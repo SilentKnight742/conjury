@@ -1,4 +1,5 @@
 /** Agent and GitHub text is shown as text: no HTML, no images, no fetches. */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ThreadColumn } from '../chat/Thread'
@@ -66,7 +67,30 @@ describe('SafeText', () => {
       refs: [],
       card: { type: 'gap', asked_for: '<script>alert(5)</script>', missing: 'connector', words: null, did_instead: '![x](https://evil.example/y.png)' },
     }
-    const { container } = render(<ThreadColumn messages={[msg]} hover={null} onHover={() => undefined} onOpenWidget={() => undefined} onChangeWidget={() => undefined} />)
+    const task: ThreadMessage = {
+      ...msg,
+      id: 2,
+      card: {
+        type: 'task', id: 9, issue: 12, title: { value: NASTY, mark: 'agent' }, status: 'proposed',
+        files: [NASTY], scope: [NASTY], plan: { value: NASTY, mark: 'agent' }, reason: null,
+      },
+    }
+    const handoff: ThreadMessage = {
+      ...msg,
+      id: 3,
+      card: {
+        type: 'handoff', id: 10, task: 9, issue: 12, stat: { value: NASTY, mark: 'outside' },
+        files: [NASTY, 'setup.cfg'], outside: ['setup.cfg'], branch: { value: '<script>alert(6)</script>', mark: 'outside' },
+      },
+    }
+    const qc = new QueryClient()
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <ThreadColumn space={1} messages={[msg, task, handoff]} hover={null} onHover={() => undefined} onOpenWidget={() => undefined} onChangeWidget={() => undefined} />
+      </QueryClientProvider>,
+    )
+    expect(container.textContent).toContain('outside the task')
+    expect(container.textContent).toContain('Approve')
     expect(container.querySelector('img, script, iframe')).toBeNull()
     expect(container.textContent).toContain('<script>alert(2)</script>')
     expect(container.textContent).toContain('<img src=x onerror=alert(4)>')

@@ -157,6 +157,12 @@ export interface Presence {
   connection?: number
   label?: string
   last_seen?: number
+  /** The mapping session stopped waiting after the idle time. */
+  paused?: boolean
+  /** The command that resumes it ("/mcp__conjury__map"). */
+  resume?: string
+  task?: number | null
+  sessions?: { connection: number; label: string; task: number | null }[]
 }
 
 export interface SpaceStatus {
@@ -499,6 +505,55 @@ export interface ThreadRef {
 export type ThreadCard =
   | { type: 'widget'; id: number; title: string; icon: string; made_from: string[]; overlay: RailWidget['overlay'] }
   | { type: 'gap'; asked_for: string | null; missing: string | null; words: string | null; did_instead: string | null }
+  | TaskCard
+  | ScopeCard
+  | HandoffCard
+
+export type TaskStatus = 'proposed' | 'approved' | 'declined' | 'running' | 'handed_off'
+
+/** A task the agent proposed from chat ("take #12"): its files are the scope. */
+export interface TaskCard {
+  type: 'task'
+  id: number
+  issue: number | null
+  title: MarkedCell
+  status: TaskStatus
+  files: string[]
+  scope: string[]
+  plan: MarkedCell | null
+  reason: MarkedCell | null
+}
+
+/** An edit outside the task's files, asked before it is made. */
+export interface ScopeCard {
+  type: 'scope'
+  id: number
+  task: number
+  files: string[]
+  reason: MarkedCell | null
+  status: 'pending' | 'approved' | 'declined'
+}
+
+/** The handoff: git diff --stat as reported, checked against the scope. */
+export interface HandoffCard {
+  type: 'handoff'
+  id: number
+  task: number
+  issue: number | null
+  stat: MarkedCell | null
+  files: string[]
+  outside: string[]
+  branch: MarkedCell | null
+}
+
+export interface TaskSession {
+  token: string
+  task: number
+  issue: number | null
+  title: string
+  scope: string[]
+  url: string
+}
 
 export interface ThreadMessage {
   id: number

@@ -13,6 +13,7 @@ import { blockFor } from '../blocks/registry'
 import { Icon } from '../frame/icons'
 import { actorKind } from '../lib/format'
 import { SafeText } from '../ui/SafeText'
+import { HandoffCardView, ScopeCardView, TaskCardView } from './TaskCards'
 
 /** "[2]" in a reply is its own second ref: shown as that ref's number. */
 function Markers({ text, refs, hover, onHover }: { text: string; refs: ThreadRef[]; hover: number | null; onHover: (n: number | null) => void }) {
@@ -39,12 +40,14 @@ function Markers({ text, refs, hover, onHover }: { text: string; refs: ThreadRef
 }
 
 export function ThreadColumn({
+  space,
   messages,
   hover,
   onHover,
   onOpenWidget,
   onChangeWidget,
 }: {
+  space: number
   messages: ThreadMessage[]
   hover: number | null
   onHover: (n: number | null) => void
@@ -110,6 +113,9 @@ export function ThreadColumn({
                 )}
               </div>
             )}
+            {m.card?.type === 'task' && <TaskCardView card={m.card} space={space} />}
+            {m.card?.type === 'scope' && <ScopeCardView card={m.card} space={space} />}
+            {m.card?.type === 'handoff' && <HandoffCardView card={m.card} />}
             <span className="cj-layertag">
               <span className="cj-node-icon" aria-hidden="true" />
               <SafeText text={m.layer.title} />

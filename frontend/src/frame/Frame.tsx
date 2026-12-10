@@ -48,6 +48,7 @@ function viewport(): Viewport {
 
 function agentState(status: SpaceStatus, working: boolean): AgentState {
   // "Disconnected mid-work" (S2Lost) needs a task to be mid-way: G3.5b.
+  if (status.agent.paused) return 'paused'
   if (!status.agent.connected) return 'none'
   return working ? 'working' : 'idle'
 }
@@ -679,6 +680,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
         <div className={`cj-chatunit${peeked ? ` is-docked is-${peekSide === 'left' ? 'right' : 'left'}` : ''}`}>
           {threadOpen && (
             <ThreadColumn
+              space={space}
               messages={messages}
               hover={hover}
               onHover={setHover}
@@ -689,7 +691,13 @@ export function Frame({ space, node, status }: { space: number; node: number; st
               onChangeWidget={(title) => setDraft(`Change the ${title} widget: `)}
             />
           )}
-          {!threadOpen && !connected && canvas && <InfoCard title="No agent connected" text="everything still reads; asking is off until Claude Code is connected" />}
+          {!threadOpen && !connected && canvas && status.agent.paused && (
+            <InfoCard
+              title="Claude Code paused"
+              text={`no activity for about ten minutes; run ${status.agent.resume ?? '/mcp__conjury__map'} in Claude Code to resume`}
+            />
+          )}
+          {!threadOpen && !connected && canvas && !status.agent.paused && <InfoCard title="No agent connected" text="everything still reads; asking is off until Claude Code is connected" />}
           {!threadOpen && connected && agent && (
             <LiveLine
               doing={agent.doing}
@@ -708,6 +716,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
           <Dock
             layer={canvas?.node.title ?? ''}
             connected={connected}
+            offline={status.agent.paused ? `Paused · run ${status.agent.resume ?? '/mcp__conjury__map'} to resume` : undefined}
             docked={null}
             attached={attachedChips}
             candidates={allObjects.map((o) => ({ id: o.id, name: nameOf(o) }))}

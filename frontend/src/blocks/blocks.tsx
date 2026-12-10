@@ -355,3 +355,82 @@ export function CiBlock({ obj }: BlockProps) {
     </>
   )
 }
+
+/** A change the agent made in your clone during a task (blocks.md: Diff). */
+export function DiffBlock({ obj }: BlockProps) {
+  const f = obj.fields
+  const path = text(f, 'path')
+  const added = val(f, 'added')
+  const removed = val(f, 'removed')
+  const lines = text(f, 'diff')
+    .split('\n')
+    .filter((l) => !l.startsWith('+++') && !l.startsWith('---') && !l.startsWith('diff --git') && !l.startsWith('index '))
+  const shown = lines.slice(0, 12)
+  return (
+    <>
+      <Head
+        mono
+        badge={<Badge>diff</Badge>}
+        title={<SafeText text={path} />}
+        meta={<span className="mono">+{String(added ?? 0)} −{String(removed ?? 0)}</span>}
+        tags={obj.tags}
+      />
+      <pre className="cj-code cj-diff">
+        {shown.map((l, i) => {
+          const kind = l.startsWith('@@') ? 'hunk' : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : 'ctx'
+          return (
+            <span key={i} className={`cj-codeline is-${kind}`}>
+              {kind === 'add' || kind === 'del' ? <span className="cj-diffsign">{l[0] === '-' ? '−' : '+'}</span> : null}
+              <span className="cj-difftext">{(kind === 'add' || kind === 'del' ? l.slice(1) : l) || ' '}</span>
+              {'\n'}
+            </span>
+          )
+        })}
+      </pre>
+      {lines.length > shown.length && <div className="cj-meta-left">{lines.length - shown.length} more lines</div>}
+      {text(f, 'reason') && <Body clamp={2}><SafeText text={text(f, 'reason')} /></Body>}
+      <Footer><SafeText text={obj.made_by} /></Footer>
+    </>
+  )
+}
+
+/** The result of a test run during a task (blocks.md: Test card). */
+export function TestRunBlock({ obj }: BlockProps) {
+  const f = obj.fields
+  const all = text(f, 'rows')
+    .split('\n')
+    .map((l) => l.split(' · '))
+    .filter((p) => p.length >= 2)
+  const failing = all.filter((p) => p[1] === 'failed' || p[1] === 'error')
+  const others = all.filter((p) => !(p[1] === 'failed' || p[1] === 'error'))
+  const shownOthers = failing.length ? [] : others.slice(0, 6)
+  const rest = others.length - shownOthers.length
+  return (
+    <>
+      <Head badge={<Badge>test</Badge>} title={<SafeText text={text(f, 'title')} />} tags={obj.tags} />
+      <SignalLine signal={obj.signal} />
+      <div className="cj-testrows">
+        {failing.map((p, i) => (
+          <div key={`f${i}`} className="cj-testrow is-fail">
+            <span className="cj-testmark">✗</span>
+            <span className="mono"><SafeText text={p[0]} /></span>
+            {p[2] && <span className="cj-testwhy"><SafeText text={p.slice(2).join(' · ')} /></span>}
+          </div>
+        ))}
+        {shownOthers.map((p, i) => (
+          <div key={`p${i}`} className="cj-testrow">
+            <span className="cj-testmark">{p[1] === 'skipped' ? '–' : '✓'}</span>
+            <span className="mono"><SafeText text={p[0]} /></span>
+          </div>
+        ))}
+        {rest > 0 && (
+          <div className="cj-testrow is-rest">
+            <span className="cj-testmark">✓</span>
+            <span>{rest} other{rest === 1 ? '' : 's'}</span>
+          </div>
+        )}
+      </div>
+      <Footer><SafeText text={obj.made_by} /></Footer>
+    </>
+  )
+}

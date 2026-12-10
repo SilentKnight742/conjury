@@ -48,7 +48,7 @@ const fields = (slots: string[]): Fields =>
 const ALL_SLOTS = [
   'name', 'title', 'path', 'kind', 'language', 'role', 'summary', 'code', 'detail', 'body', 'question',
   'answer', 'number', 'description', 'where', 'rows', 'meta', 'progress', 'handle', 'text', 'sha', 'what',
-  'who', 'when', 'start_line', 'marks', 'jobs', 'runs', 'live', 'failing', 'failing_issue',
+  'who', 'when', 'start_line', 'marks', 'jobs', 'runs', 'live', 'failing', 'failing_issue', 'diff', 'reason',
 ]
 
 const obj = (block: string): CanvasObject => ({
@@ -77,9 +77,41 @@ function renderBlock(block: string) {
 describe('the block registry', () => {
   it('draws every block of blocks.md in this slice, and says what waits', () => {
     expect(Object.keys(BLOCKS).sort()).toEqual(
-      ['ci', 'code', 'codefile', 'command', 'commit', 'excerpt', 'explanation', 'file', 'fog', 'issue', 'list', 'map', 'note', 'person', 'step', 'tracker'].sort(),
+      ['ci', 'code', 'codefile', 'command', 'commit', 'diff', 'excerpt', 'explanation', 'file', 'fog', 'issue', 'list', 'map', 'note', 'person', 'step', 'test_run', 'tracker'].sort(),
     )
     for (const later of LATER_BLOCKS) expect(BLOCKS[later]).toBeUndefined()
+  })
+
+  it('draws a diff as added and removed lines, and a test run failing first', () => {
+    const diff: CanvasObject = {
+      ...obj('diff'),
+      fields: {
+        path: { value: 'src/signer.py', mark: 'outside' },
+        diff: { value: '--- a/src/signer.py\n+++ b/src/signer.py\n@@ -1 +1 @@\n-old line\n+new line\n ctx', mark: 'outside' },
+        added: { value: 1, mark: 'outside' },
+        removed: { value: 1, mark: 'outside' },
+      },
+    }
+    const Diff = BLOCKS.diff.render
+    const d = render(<div>{Diff({ obj: diff, ctx: { now: 0, onEnter: () => undefined, onFullMap: () => undefined } })}</div>)
+    expect(d.container.querySelector('.is-add')?.textContent).toContain('new line')
+    expect(d.container.querySelector('.is-del')?.textContent).toContain('old line')
+    expect(d.container.textContent).toContain('+1 −1')
+    expect(d.container.textContent).not.toContain('+++')
+    cleanup()
+    const run: CanvasObject = {
+      ...obj('test_run'),
+      fields: {
+        title: { value: 'pytest', mark: 'outside' },
+        rows: { value: 'test_a · passed\ntest_b · failed · expected 2 rows, got 100\ntest_c · passed', mark: 'outside' },
+      },
+    }
+    const Run = BLOCKS.test_run.render
+    const t = render(<div>{Run({ obj: run, ctx: { now: 0, onEnter: () => undefined, onFullMap: () => undefined } })}</div>)
+    const rows = [...t.container.querySelectorAll('.cj-testrow')].map((r) => r.textContent)
+    expect(rows[0]).toContain('test_b')
+    expect(rows[0]).toContain('expected 2 rows')
+    expect(rows[1]).toContain('2 others')
   })
 
   it('says "Not possible yet" for a block it does not have', () => {
