@@ -102,38 +102,38 @@ Vite dev server), on `/api` and `/mcp` alike; local clients that send no
 - Requests carry an anonymous `X-Conjury-Visitor` token; everything is
   scoped by grants (single user for now: you own the spaces you create).
 
-## Connecting Claude Code (G2)
+## Connecting Claude Code
+
+**The full runbook is [docs/run.md](docs/run.md)**: from an empty space to a
+mapped repo to a change in your local clone, with the exact Claude Code
+setup (Conjury MCP plus GitHub's MCP server read-only, allowed tools only).
 
 Conjury is an MCP server at `http://127.0.0.1:8000/mcp` (streamable HTTP),
-mounted on the same app as the REST API. Each connection belongs to one space:
+mounted on the same app as the REST API. Each connection belongs to one
+space; its token is shown once and Conjury keeps only its hash. The mapping
+session runs from `run/mapping/`, whose `.mcp.json` reads the token from
+`${CONJURY_TOKEN}` (pasted at a hidden prompt, never saved). Remove the
+connection when you are done (`DELETE /api/agents/{id}`): the token stops
+working at once and the agent's grant is revoked. Over stdio:
 
-1. Create a connection for a space: `POST /api/spaces/{id}/agents` (G3 puts
-   this behind "Connect an agent"). The response holds a token, shown once,
-   and the command to run:
+```bash
+claude mcp add conjury --env CONJURY_AGENT_TOKEN=cj_... --env CONJURY_DB=/path/to/conjury.db -- uv --directory /path/to/conjury/backend run python -m conjury.mcp_server
+```
 
-   ```bash
-   claude mcp add --transport http conjury http://127.0.0.1:8000/mcp --header "Authorization: Bearer cj_..."
-   ```
-
-   Conjury keeps only the token's hash. **`claude mcp add` stores the header,
-   token included, in plain text in your Claude Code config.** Remove the
-   connection when you are done (`DELETE /api/agents/{id}`): the token stops
-   working at once and the agent's grant is revoked.
-2. Or over stdio, with the token in the environment:
-
-   ```bash
-   claude mcp add conjury --env CONJURY_AGENT_TOKEN=cj_... --env CONJURY_DB=/path/to/conjury.db -- uv --directory /path/to/conjury/backend run python -m conjury.mcp_server
-   ```
+The agent's instructions are the code mod's playbook
+(`backend/src/conjury/mods/code_playbook.md`), served in `get_brief`, as the
+resource `conjury://playbook`, and through the prompts `/mcp__conjury__map`
+and `/mcp__conjury__task <id>`.
 
 The agent works as `agent:<connection id>`, on behalf of the person who made
-the connection; every event it causes records both. Its 20 tools:
+the connection; every event it causes records both. Its 25 tools:
 
 | Tool | What it does |
 |---|---|
 | `get_brief` | The brief, questions and answers, the outline (approved, pending), the nodes, the rules and limits |
 | `ask_questions` | Up to 3 questions per outline round; answers arrive through `wait_for_user` |
 | `propose_outline` | The nodes it will build, each with a one-line reason; `initial` or `addition` |
-| `wait_for_user` | Long poll (≤ 50 s): answers, outline decisions, chat messages, delete decisions |
+| `wait_for_user` | Long poll (up to 240 s): answers, outline decisions, chat messages, entered nodes, task, scope and delete decisions; `paused` after about 10 idle minutes |
 | `list_shapes` | Shapes, node kinds, link kinds, widget and canvas views, section sizes, icons |
 | `create_node` | Builds an approved outline item, or a direct child of a node the person entered; anything else is refused (`outline.approved_only`) |
 | `set_node` | A node's kind, or `explored: mapped` once its next layer is built |
@@ -144,6 +144,10 @@ the connection; every event it causes records both. Its 20 tools:
 | `post_message` | Replies (or action lines) in a node's chat |
 | `report_gap` | Logs a missing block |
 | `request_delete` | Asks the person to delete something; nothing is deleted until they confirm |
+| `propose_task` | A task from chat ("take #12"): the issue, the files it may change, a plan; the person approves on its card |
+| `report_change`, `report_test_run` | Task sessions only: a file's diff (one Diff per file, live) and a test run, on the task's layer; files outside the scope are refused |
+| `request_scope_change` | Task sessions: asks before editing a file outside the task |
+| `report_handoff` | Task sessions: `git diff --stat`; Conjury flags files outside the scope; the person pushes and opens the PR |
 
 The outline gate is enforced as a kernel policy, so a write outside the
 approved outline is a refused event that changes nothing. Values marked

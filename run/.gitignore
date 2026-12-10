@@ -1,0 +1,6 @@
+# Generated per task by backend/scripts/task_session.py.
+task-*/
+# Local Claude Code settings and anything else made while running.
+**/.claude/settings.local.json
+**/.claude/*.local.*
+*.local.json
