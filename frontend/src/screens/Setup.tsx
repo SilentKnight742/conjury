@@ -76,6 +76,8 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
             Shown once. Paste the token when the command asks: it stays in that shell, never in a file. Export GITHUB_TOKEN
             first (a read-only token; docs/run.md). Remove the connection here when you are done and the token stops working.
           </p>
+          <h3><span className="step-n">4</span> When /mcp shows conjury and github connected, type</h3>
+          <Copyable label="Start mapping" text={made.start} />
         </>
       ) : (
         <div className="no-token">
@@ -90,14 +92,14 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
           {connect.error && <p className="error-line" role="alert">{describeError(connect.error)}</p>}
         </div>
       )}
-      <h3><span className="step-n">{made ? 4 : '·'}</span> Status</h3>
+      <h3><span className="step-n">{made ? 5 : '·'}</span> Status</h3>
       {connected ? (
         <div className="status-bar is-connected" role="status">
           <span className="dot" aria-hidden="true" /> Claude Code connected · session {String(status.agent.connection ?? '').padStart(4, '0')}
         </div>
       ) : (
         <div className="status-bar is-waiting" role="status">
-          <span className="ring-pulse" aria-hidden="true" /> Nothing has connected yet. Run the command, then start Claude Code.
+          <span className="ring-pulse" aria-hidden="true" /> Nothing has connected yet. Run the command, then type the start command in Claude Code.
         </div>
       )}
       <Connections space={space} />

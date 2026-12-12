@@ -506,12 +506,16 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
         url = f"{settings.public_url}/mcp"
         # docs/run.md: the mapping session runs from run/mapping, whose
         # .mcp.json reads the token from ${CONJURY_TOKEN}: pasted, never saved.
+        # printf + read -rs works in zsh and bash (read -p is bash only). Claude
+        # Code starts with no prompt: it would look /mcp__conjury__map up before
+        # its MCP servers connect. The person types `start` once they have.
         command = (
-            "cd run/mapping && read -rsp 'Conjury token: ' CONJURY_TOKEN && echo && "
-            "export CONJURY_TOKEN && claude /mcp__conjury__map"
+            "cd run/mapping && printf 'Conjury token: ' && read -rs CONJURY_TOKEN && echo && "
+            "export CONJURY_TOKEN && claude"
         )
+        start = "/mcp__conjury__map"
         # The token is shown once; only its hash is kept.
-        return {"connection": conn, "token": token, "url": url, "command": command}
+        return {"connection": conn, "token": token, "url": url, "command": command, "start": start}
 
     @app.get("/api/spaces/{space_id}/agents")
     def list_agents(space_id: Id, who: Actor):

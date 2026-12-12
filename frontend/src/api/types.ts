@@ -275,6 +275,8 @@ export interface NewConnection {
   token: string
   url: string
   command: string
+  /** What to type in Claude Code once its MCP servers connect ("/mcp__conjury__map"). */
+  start: string
 }
 
 export interface Shape {

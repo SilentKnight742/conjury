@@ -34,8 +34,11 @@ There are two kinds of Claude Code session:
   from, pasted at a hidden prompt:
 
   ```bash
-  read -rsp 'GitHub token: ' GITHUB_TOKEN && echo && export GITHUB_TOKEN
+  printf 'GitHub token: ' && read -rs GITHUB_TOKEN && echo && export GITHUB_TOKEN
   ```
+
+  The commands here work in both zsh and bash: `read -p` means a prompt in
+  bash but a coprocess in zsh, so the prompt is printed with `printf`.
 
   The configs in `run/` read it as `${GITHUB_TOKEN}`; no file holds it.
   `run/.gitignore` ignores local settings and generated task folders.
@@ -50,12 +53,22 @@ There are two kinds of Claude Code session:
 3. In a terminal, from the Conjury folder, with `GITHUB_TOKEN` exported:
 
    ```bash
-   cd run/mapping && read -rsp 'Conjury token: ' CONJURY_TOKEN && echo && export CONJURY_TOKEN && claude /mcp__conjury__map
+   cd run/mapping && printf 'Conjury token: ' && read -rs CONJURY_TOKEN && echo && export CONJURY_TOKEN && claude
    ```
 
    Paste the token at the prompt. The first time, Claude Code asks you to
    approve the two servers in `run/mapping/.mcp.json`; approve `conjury` and
    `github`.
+4. Wait for both servers to connect: type `/mcp` and check that `conjury`
+   and `github` show as connected (close the list with Esc). Then type:
+
+   ```
+   /mcp__conjury__map
+   ```
+
+   Don't pass it on the command line (`claude /mcp__conjury__map`): Claude
+   Code looks the prompt up before its MCP servers have connected, and
+   answers `Unknown command: /mcp__conjury__map`.
 
 What that session can do is fixed by `run/mapping/.claude/settings.json`:
 Conjury's tools and GitHub's (read-only) tools are allowed; `Bash`, `Edit`,
@@ -127,7 +140,8 @@ does. The header shows its state:
    the task's scope, writes `run/task-12/mcp.json` and
    `run/task-12/settings.json` (git-ignored, no secrets: the token reaches
    Claude Code only through its environment), and starts Claude Code in the
-   clone with `/mcp__conjury__task 12`.
+   clone. Once `/mcp` shows `conjury` and `github` connected, type
+   `/mcp__conjury__task 12` (the script prints it).
 
    The settings allow `Edit(//<clone>/<file>)` for each file in the scope.
    Any other edit is not allowed in advance, so Claude Code asks you in the

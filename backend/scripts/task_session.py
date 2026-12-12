@@ -148,6 +148,9 @@ def main() -> None:
     if claude is None:
         raise SystemExit("Claude Code (claude) is not on PATH.")
     env = {**os.environ, "CONJURY_TASK_TOKEN": token}
+    # Not passed on the command line: Claude Code would look the prompt up
+    # before its MCP servers connect ("Unknown command").
+    print(f"Once /mcp shows conjury and github connected, type:  /mcp__conjury__task {args.task}")
     os.chdir(clone)
     os.execve(  # noqa: S606 - starts Claude Code, as the person asked
         claude,
@@ -158,7 +161,6 @@ def main() -> None:
             "--strict-mcp-config",
             "--settings",
             str(out / "settings.json"),
-            f"/mcp__conjury__task {args.task}",
         ],
         env,
     )

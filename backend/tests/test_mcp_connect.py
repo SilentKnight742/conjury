@@ -98,7 +98,10 @@ def test_http_token_gate_and_command():
         sid, made = _space_and_token(client)
         # The token is never in the command: it is pasted at a hidden prompt.
         assert made["token"] not in made["command"]
-        assert made["command"].endswith("claude /mcp__conjury__map")
+        # Works in zsh and bash; the prompt is typed once the servers connect.
+        assert made["command"].endswith("&& claude")
+        assert "read -rs CONJURY_TOKEN" in made["command"] and "read -rsp" not in made["command"]
+        assert made["start"] == "/mcp__conjury__map"
         assert client.post("/mcp", json=INIT, headers=MCP_HEADERS).status_code == 401
         bad = {**MCP_HEADERS, "Authorization": "Bearer cj_nope"}
         assert client.post("/mcp", json=INIT, headers=bad).status_code == 401
