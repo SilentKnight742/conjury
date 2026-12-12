@@ -109,9 +109,15 @@ class Answer(_Body):
     answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
+# JSON object keys are always strings: an id used as a key ("12") is parsed
+# as an int (lax), where O.Id is strict and would refuse it.
+KeyId = Annotated[int, Field(ge=1, le=O.MAX_ID)]
+
+
 class Approval(_Body):
     removed: list[O.Id] = Field(default_factory=list, max_length=20)
-    notes: dict[O.Id, Annotated[str, StringConstraints(max_length=1000)]] = Field(
+    # Outline item id -> the person's note on it.
+    notes: dict[KeyId, Annotated[str, StringConstraints(max_length=1000)]] = Field(
         default_factory=dict, max_length=20
     )
 
