@@ -93,7 +93,9 @@ def write_summary(db, space, events, out: Path) -> None:
     by_actor = collections.Counter((e["actor"], e["status"]) for e in events)
     lines += ["", "## Events by actor", "", "| actor | applied | refused |", "|---|---|---|"]
     for actor in sorted({a for a, _ in by_actor}):
-        lines.append(f"| {actor} | {by_actor[(actor, 'applied')]} | {by_actor[(actor, 'refused')]} |")
+        lines.append(
+            f"| {actor} | {by_actor[(actor, 'applied')]} | {by_actor[(actor, 'refused')]} |"
+        )
     ops = collections.Counter(
         o.get("op") for e in events if e["status"] == "applied" for o in e["ops"]
     )
@@ -121,7 +123,14 @@ def write_summary(db, space, events, out: Path) -> None:
             walk(n["id"], depth + 1)
 
     walk(None, 0)
-    lines += ["```", "", "## Timeline", "", "| # | at | actor | status | operations |", "|---|---|---|---|---|"]
+    lines += [
+        "```",
+        "",
+        "## Timeline",
+        "",
+        "| # | at | actor | status | operations |",
+        "|---|---|---|---|---|",
+    ]
     for e in events:
         lines.append(
             f"| {e['id']} | {offset(e['time'], start)} | {e['actor']} | {e['status']} "
