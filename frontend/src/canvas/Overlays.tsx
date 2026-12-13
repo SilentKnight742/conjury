@@ -99,7 +99,7 @@ function RefusedToast({ space, event, connected, onGone }: { space: number; even
   }, [asks, hold])
   return (
     <div className="toast cj-refusal" role="alert" onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)}>
-      <span className="avatar avatar-refused" aria-hidden="true">✕</span>
+      <span className="cj-glyph is-fail" aria-hidden="true" />
       <div className="toast-text">
         <strong>
           Refused: <SafeText text={named ? `create node '${named}'` : event.refusal?.message} />
