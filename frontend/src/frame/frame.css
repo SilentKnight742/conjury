@@ -357,9 +357,19 @@
 }
 .cj-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   min-height: 20px;
+}
+.cj-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.cj-tag.is-more {
+  border-style: dashed;
 }
 .cj-title {
   font-size: 13px;

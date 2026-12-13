@@ -154,6 +154,16 @@ describe('the block registry', () => {
     expect(container.textContent).not.toContain('0 areas')
   })
 
+  it('groups tags so they wrap under the name, three at most', async () => {
+    const { Head } = await import('./parts')
+    const tags = [1, 2, 3, 4, 5].map((i) => ({ widget: i, record: i, tag: `#43${i}`, tainted: false }))
+    const { container } = render(<Head title="cursor.rs" tags={tags} />)
+    const group = container.querySelector('.cj-tags')!
+    expect(group.querySelectorAll('.cj-tag')).toHaveLength(4)
+    expect(group.textContent).toContain('+2')
+    expect(container.querySelector('.cj-title')?.textContent).toBe('cursor.rs')
+  })
+
   it('names the maker in footers, never a source', async () => {
     const { maker } = await import('./fields')
     expect(maker('Explainer · signer.py')).toBe('Explainer · signer.py')
