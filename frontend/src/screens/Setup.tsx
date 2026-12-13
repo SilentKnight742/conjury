@@ -10,16 +10,19 @@ import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { describeError } from '../api/errors'
 import type { NewConnection, Outline, OutlineItem, Question, SpaceStatus } from '../api/types'
-import { connectionState, fromLine, seenAgo } from '../lib/format'
+import { canonicalRepo, connectionState, fromLine, seenAgo } from '../lib/format'
 import { Check, CloseIcon, LockIcon } from '../ui/bits'
 import { SafeText } from '../ui/SafeText'
 
-function Copyable({ label, text }: { label: string; text: string }) {
+function Copyable({ label, text, masked = false }: { label: string; text: string; masked?: boolean }) {
   const [copied, setCopied] = useState(false)
+  // A secret stays masked on screen (screenshots, screen shares); Copy still
+  // copies it whole.
+  const shown = masked ? `${'•'.repeat(12)}${text.slice(-4)}` : text
   return (
     <div className="copy-row">
       <code className="copy-field" aria-label={label}>
-        {text}
+        {shown}
       </code>
       <button
         type="button"
@@ -68,7 +71,7 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
           <h3><span className="step-n">1</span> This space's MCP address</h3>
           <Copyable label="MCP address" text={made.url} />
           <h3><span className="step-n">2</span> Copy the token</h3>
-          <Copyable label="Token" text={made.token} />
+          <Copyable label="Token" text={made.token} masked />
           <h3><span className="step-n">3</span> Start Claude Code, from the Conjury folder</h3>
           <Copyable label="Claude Code command" text={made.command} />
           <p className="hint">
@@ -243,10 +246,12 @@ export function NewBriefForm() {
   const navigate = useNavigate()
   const [brief, setBrief] = useState('')
   const [repo, setRepo] = useState('')
+  const repoUrl = repo.trim() ? canonicalRepo(repo) : null
+  const repoBad = !!repo.trim() && repoUrl === null
   const create = useMutation({
     mutationFn: async () => {
-      const url = repo.trim() ? (repo.trim().startsWith('http') ? repo.trim() : `https://${repo.trim()}`) : null
-      const name = url ? url.replace(/\/$/, '').split('/').pop()! : 'My space'
+      const url = repo.trim() ? canonicalRepo(repo) : null
+      const name = url ? url.split('/').pop()! : 'My space'
       const made = await api.createSpace(name, brief.trim(), url)
       const conn = await api.connect(made.space.id)
       return { space: made.space.id, conn }
@@ -267,15 +272,24 @@ export function NewBriefForm() {
       </p>
       <label className="field">
         <span>Repository</span>
-        <input type="text" className="mono" placeholder="github.com/owner/repo" value={repo} onChange={(e) => setRepo(e.target.value)} />
+        <input type="text" className="mono" placeholder="owner/repo" value={repo} onChange={(e) => setRepo(e.target.value)} />
       </label>
-      <p className="hint">Conjury only reads it. Comments, pushes and PRs are yours to make.</p>
+      {repoBad ? (
+        <p className="error-line" role="alert">
+          Not a GitHub repository. Use owner/name, github.com/owner/name or its URL.
+        </p>
+      ) : (
+        <p className="hint">
+          {repoUrl ? <span className="mono">{repoUrl.replace('https://', '')}</span> : 'owner/name or a GitHub URL'} · Conjury only reads it.
+          Comments, pushes and PRs are yours to make.
+        </p>
+      )}
       <div className="brief-foot">
         <button
           type="button"
           className="btn btn-primary btn-lg"
-          aria-disabled={!brief.trim() || create.isPending}
-          onClick={() => brief.trim() && !create.isPending && create.mutate()}
+          aria-disabled={!brief.trim() || repoBad || create.isPending}
+          onClick={() => brief.trim() && !repoBad && !create.isPending && create.mutate()}
         >
           Create the space
         </button>

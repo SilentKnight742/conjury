@@ -30,7 +30,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "run"
-CONJURY_URL = os.environ.get("CONJURY_PUBLIC_URL", "http://127.0.0.1:8000")
+# Where Conjury answers: CONJURY_URL (as the connect card's command sets it),
+# else CONJURY_PUBLIC_URL (the server's own setting), else the default.
+CONJURY_URL = (
+    os.environ.get("CONJURY_URL") or os.environ.get("CONJURY_PUBLIC_URL") or "http://127.0.0.1:8000"
+).rstrip("/")
 GITHUB_READ_ONLY = {
     "command": "docker",
     "args": [
@@ -161,6 +165,8 @@ def main() -> None:
             "--strict-mcp-config",
             "--settings",
             str(out / "settings.json"),
+            "--permission-mode",
+            "default",
         ],
         env,
     )

@@ -194,3 +194,23 @@ describe('reconnecting to a built space', () => {
     expect(connectionState({ ...c, connected: false, last_seen: null }, now)).toBe('never connected')
   })
 })
+
+describe('connecting', () => {
+  it('masks the token on screen; Copy copies it whole', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    const fresh = {
+      connection: { id: 1, space_id: 1, actor: 'agent:1', label: 'Claude Code', created_at: 0, last_seen: null, revoked: false, connected: false },
+      token: 'cj_secret_token_abcd',
+      url: 'http://127.0.0.1:8020/mcp',
+      command: 'cd run/mapping && export CONJURY_URL=http://127.0.0.1:8020 && claude --permission-mode default',
+      start: '/mcp__conjury__map',
+    }
+    const { container } = wrap(<ConnectCard space={1} status={{ ...status, agent: { connected: false } }} fresh={fresh} />)
+    expect(container.textContent).not.toContain('cj_secret_token')
+    expect(screen.getByLabelText('Token').textContent).toBe('••••••••••••abcd')
+    expect(screen.getByLabelText('Claude Code command').textContent).toContain('CONJURY_URL=http://127.0.0.1:8020')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[1])
+    expect(writeText).toHaveBeenCalledWith('cj_secret_token_abcd')
+  })
+})

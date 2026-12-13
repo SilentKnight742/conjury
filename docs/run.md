@@ -46,16 +46,23 @@ There are two kinds of Claude Code session:
 ## 1. A space and a connection
 
 1. Open the app, **New space**: a short brief ("I want to understand how
-   signing works, and maybe fix a small issue") and the repo
-   (`owner/name`).
-2. **Create a connection.** Conjury shows the token once and a command.
-   Copy the token.
-3. In a terminal, from the Conjury folder, with `GITHUB_TOKEN` exported:
+   signing works, and maybe fix a small issue") and the repo (`owner/name`,
+   `github.com/owner/name` or its URL; it is stored as
+   `https://github.com/owner/name`).
+2. **Create a connection.** Conjury shows the token once (masked on screen;
+   **Copy** copies it whole) and a command. Copy the token.
+3. In a terminal, from the Conjury folder, with `GITHUB_TOKEN` exported, run
+   the command the connect card shows. With the default address it is:
 
    ```bash
-   cd run/mapping && printf 'Conjury token: ' && read -rs CONJURY_TOKEN && echo && export CONJURY_TOKEN && claude
+   cd run/mapping && export CONJURY_URL=http://127.0.0.1:8000 && printf 'Conjury token: ' && read -rs CONJURY_TOKEN && echo && export CONJURY_TOKEN && claude --permission-mode default
    ```
 
+   `CONJURY_URL` is the MCP address the card shows, without `/mcp`:
+   `run/mapping/.mcp.json` reads it, and falls back to port 8000. If Conjury
+   runs elsewhere (`CONJURY_PUBLIC_URL`), the card's command names that
+   address. `--permission-mode default` keeps Claude Code asking for
+   anything outside the allow list, whatever your own default mode is.
    Paste the token at the prompt. The first time, Claude Code asks you to
    approve the two servers in `run/mapping/.mcp.json`; approve `conjury` and
    `github`.
@@ -114,7 +121,11 @@ does. The header shows its state:
   call for 60 s). Start it again as in step 1. The chat is off until it
   is back; messages are not queued yet.
 
-## 4. Working on code: a task
+## 4. Working on code: a task (experimental)
+
+> **Experimental.** Coding tasks work end to end in tests but have not had a
+> recorded real run yet; the mapping path above is what this release is
+> about. Expect rough edges.
 
 1. In the chat: "take #12" (any issue). The agent reads it and proposes a
    task: the files it may change, a plan, and the layer that owns them. The
@@ -133,14 +144,17 @@ does. The header shows its state:
 4. From the Conjury folder (`GITHUB_TOKEN` exported):
 
    ```bash
-   python backend/scripts/task_session.py 12 ~/src/name
+   export CONJURY_URL=http://127.0.0.1:8000 && python backend/scripts/task_session.py 12 ~/src/name
    ```
 
-   Paste the task token at the hidden prompt. The script asks Conjury for
+   `CONJURY_URL` is where Conjury answers, as in the mapping command (the
+   script also reads `CONJURY_PUBLIC_URL`). Paste the task token at the
+   hidden prompt. The script asks Conjury for
    the task's scope, writes `run/task-12/mcp.json` and
    `run/task-12/settings.json` (git-ignored, no secrets: the token reaches
    Claude Code only through its environment), and starts Claude Code in the
-   clone. Once `/mcp` shows `conjury` and `github` connected, type
+   clone with `--permission-mode default`. Once `/mcp` shows `conjury` and
+   `github` connected, type
    `/mcp__conjury__task 12` (the script prints it).
 
    The settings allow `Edit(//<clone>/<file>)` for each file in the scope.

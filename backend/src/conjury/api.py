@@ -28,6 +28,7 @@ from .config import Settings, load_settings
 from .kernel import BadInput, NotFound, Refused, Store
 from .kernel import ops as O
 from .kernel.query import run_query
+from .kernel.sources import canonical_repo
 from .mcp_server import build_server, services
 
 Id = Annotated[int, Path(ge=1, le=O.MAX_ID)]
@@ -300,11 +301,16 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
 
     @app.post("/api/spaces", status_code=201)
     def create_space(body: NewSpace, who: Actor):
+        repo = None
+        if body.repo and body.repo.strip():
+            repo = canonical_repo(body.repo)
+            if repo is None:
+                raise BadInput("repo: a GitHub repository, as owner/name or its URL")
         # A space for a repo starts as the code mod's repo node: the agent's
         # areas then sit straight inside it.
         kinds = {k["key"] for k in store.node_kinds()}
-        kind = "code.repo" if body.repo and "code.repo" in kinds else None
-        event = store.create_space(who, body.title, body.brief, body.repo, kind=kind)
+        kind = "code.repo" if repo and "code.repo" in kinds else None
+        event = store.create_space(who, body.title, body.brief, repo, kind=kind)
         space_id = created(event, "create_space")
         return {**store.space(who, space_id), "event": event}
 
@@ -513,9 +519,13 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
         # printf + read -rs works in zsh and bash (read -p is bash only). Claude
         # Code starts with no prompt: it would look /mcp__conjury__map up before
         # its MCP servers connect. The person types `start` once they have.
+        # CONJURY_URL: run/mapping/.mcp.json reads it (default port 8000), so
+        # it must name this server. --permission-mode default: whatever the
+        # person's own default is, every tool outside the allow list asks.
         command = (
-            "cd run/mapping && printf 'Conjury token: ' && read -rs CONJURY_TOKEN && echo && "
-            "export CONJURY_TOKEN && claude"
+            f"cd run/mapping && export CONJURY_URL={settings.public_url} && "
+            "printf 'Conjury token: ' && read -rs CONJURY_TOKEN && echo && "
+            "export CONJURY_TOKEN && claude --permission-mode default"
         )
         start = "/mcp__conjury__map"
         # The token is shown once; only its hash is kept.

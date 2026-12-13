@@ -99,7 +99,10 @@ def test_http_token_gate_and_command():
         # The token is never in the command: it is pasted at a hidden prompt.
         assert made["token"] not in made["command"]
         # Works in zsh and bash; the prompt is typed once the servers connect.
-        assert made["command"].endswith("&& claude")
+        assert made["command"].endswith("&& claude --permission-mode default")
+        # The command points Claude Code at the MCP address it shows.
+        assert made["url"] == "http://127.0.0.1:8000/mcp"
+        assert "export CONJURY_URL=http://127.0.0.1:8000 &&" in made["command"]
         assert "read -rs CONJURY_TOKEN" in made["command"] and "read -rsp" not in made["command"]
         assert made["start"] == "/mcp__conjury__map"
         assert client.post("/mcp", json=INIT, headers=MCP_HEADERS).status_code == 401
@@ -194,3 +197,18 @@ def test_the_default_hosts_refuse_anything_else():
     client = TestClient(create_app(store=make_store(), settings=cfg))
     assert client.get("/api/health").status_code == 403  # Host: testserver
     assert client.get("/api/health", headers={"Host": "127.0.0.1:8000"}).json() == {"ok": True}
+
+
+def test_the_command_follows_the_public_url():
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from conftest import make_store, settings
+    from conjury.api import create_app
+
+    cfg = replace(settings(), public_url="http://127.0.0.1:8020")
+    with TestClient(create_app(store=make_store(), settings=cfg)) as client:
+        _, made = _space_and_token(client)
+    assert made["url"] == "http://127.0.0.1:8020/mcp"
+    assert "export CONJURY_URL=http://127.0.0.1:8020 &&" in made["command"]

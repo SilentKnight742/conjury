@@ -71,3 +71,26 @@ def normalise_value(slot: Slot, value: Any) -> Any:
     if _NAIVE.match(v):
         return v.replace(" ", "T") + "+00:00"
     return value
+
+
+_REPO = re.compile(
+    rf"^(?:(?:https?://)?(?:www\.)?github\.com/)?({_GH_PART})/({_GH_PART})(?:/.*)?$", re.IGNORECASE
+)
+
+
+def canonical_repo(given: str) -> str | None:
+    """A GitHub repo as `https://github.com/owner/name`, from owner/name,
+    github.com/owner/name or any URL inside the repo; None if it is not one."""
+    s = given.strip().rstrip("/")
+    has_host = re.match(r"^(?:https?://)?(?:www\.)?github\.com/", s, re.IGNORECASE)
+    if not has_host and ("://" in s or s.count("/") != 1):
+        return None
+    m = _REPO.match(s)
+    if not m:
+        return None
+    owner, name = m.group(1), m.group(2)
+    if name.endswith(".git"):
+        name = name[:-4]
+    if not name or owner.startswith(".") or name.startswith("."):
+        return None
+    return f"https://github.com/{owner}/{name}"

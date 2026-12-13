@@ -194,3 +194,38 @@ def test_an_unparseable_source_is_refused_with_examples():
         source="README.md",
     )
     assert "source must be" in text and "url:https://" in text
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "pallets/itsdangerous",
+        "github.com/pallets/itsdangerous",
+        "https://github.com/pallets/itsdangerous",
+        "http://www.github.com/pallets/itsdangerous/",
+        "https://github.com/pallets/itsdangerous.git",
+        "https://github.com/pallets/itsdangerous/tree/main/src",
+    ],
+)
+def test_the_repo_field_is_stored_canonical(given):
+    client, _store = make_client()
+    with client:
+        made = client.post(
+            "/api/spaces", json={"title": "x", "brief": "Map it.", "repo": given}, headers=V1
+        ).json()
+    repo = next(c["value"] for c in made["brief"]["cells"] if c["slot"] == "repo")
+    assert repo == "https://github.com/pallets/itsdangerous"
+
+
+@pytest.mark.parametrize(
+    "given",
+    ["itsdangerous", "pallets/its/dangerous", "https://gitlab.com/a/b", "ftp://github.com/a/b"],
+)
+def test_a_repo_field_that_is_not_github_is_refused(given):
+    client, _store = make_client()
+    with client:
+        r = client.post(
+            "/api/spaces", json={"title": "x", "brief": "Map it.", "repo": given}, headers=V1
+        )
+    assert r.status_code == 422, r.text
+    assert "owner/name" in r.text

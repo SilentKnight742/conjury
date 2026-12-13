@@ -43,6 +43,21 @@ export function seenAgo(ms: number, now = Date.now()): string {
   return `${new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${clock(ms)}`
 }
 
+/** A GitHub repo as https://github.com/owner/name (the backend's canonical
+ * form), from owner/name, github.com/owner/name or a URL inside the repo;
+ * null when it is not one. */
+export function canonicalRepo(given: string): string | null {
+  const s = given.trim().replace(/\/+$/, '')
+  const host = /^(?:https?:\/\/)?(?:www\.)?github\.com\//i
+  const rest = host.test(s) ? s.replace(host, '') : s.includes('://') || s.split('/').length !== 2 ? null : s
+  if (rest === null) return null
+  const m = /^([A-Za-z0-9_.-]{1,100})\/([A-Za-z0-9_.-]{1,100})(?:\/.*)?$/.exec(rest)
+  if (!m) return null
+  const name = m[2].replace(/\.git$/, '')
+  if (!name || m[1].startsWith('.') || name.startsWith('.')) return null
+  return `https://github.com/${m[1]}/${name}`
+}
+
 /** A connection's state, for the connections list. */
 export function connectionState(c: Pick<Connection, 'connected' | 'paused' | 'last_seen'>, now = Date.now()): string {
   if (c.connected) return `connected · seen ${seenAgo(c.last_seen ?? now, now)}`
