@@ -33,6 +33,7 @@ import { Flyout } from './Flyout'
 import { filtered } from './widgetList'
 import { HereFlyout, type HereTool } from './HereFlyout'
 import { isTypingTarget, keyAction } from './keys'
+import { useFollowSwap, useGoTo } from './navigation'
 
 const HEADER_H = 56
 const RING_MS = 1800 + 240
@@ -305,15 +306,8 @@ export function Frame({ space, node, status }: { space: number; node: number; st
     [lay],
   )
 
-  const goTo = useCallback(
-    (id: number, keep: Record<string, string> = {}) => {
-      void api.enter(id).catch(() => undefined)
-      setSelected(new Set())
-      const q = new URLSearchParams(keep).toString()
-      navigate((id === space ? `/spaces/${space}` : `/spaces/${space}/at/${id}`) + (q ? `?${q}` : ''))
-    },
-    [navigate, space],
-  )
+  const clearSelected = useCallback(() => setSelected(new Set()), [])
+  const goTo = useGoTo(space, clearSelected)
   const trail = useMemo(() => layerQ.data?.trail ?? [], [layerQ.data])
   const up = useCallback(() => {
     if (trail.length > 1) goTo(trail[trail.length - 2].id)
@@ -345,21 +339,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
   }, [follow, agentObj, objectRect, flyTo])
   // Following to another canvas: a 3 s countdown, then the swap.
   const away = follow === 'on' && agent && agent.canvas !== null && agent.canvas !== node ? agent.canvas : null
-  useEffect(() => {
-    if (away === null) return
-    const started = Date.now()
-    const t = window.setInterval(() => {
-      const left = COUNTDOWN_S - Math.floor((Date.now() - started) / 1000)
-      if (left <= 0) {
-        window.clearInterval(t)
-        goTo(away, { follow: '1' })
-      } else setCountdown(left)
-    }, 250)
-    return () => {
-      window.clearInterval(t)
-      setCountdown(null)
-    }
-  }, [away, goTo])
+  useFollowSwap(away, goTo, COUNTDOWN_S, setCountdown)
   const shownCountdown = away === null ? null : (countdown ?? COUNTDOWN_S)
 
   const input = useCallback(() => {
