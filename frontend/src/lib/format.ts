@@ -1,5 +1,5 @@
 /** Small formatting helpers shared by the screens. */
-import type { Cell, Count, EventRow, FieldMap, Mark, RecordView, Rollup, Severity, Signal } from '../api/types'
+import type { Cell, Connection, Count, EventRow, FieldMap, Mark, RecordView, Rollup, Severity, Signal } from '../api/types'
 
 export const SEVERITY_ORDER: Severity[] = ['act_now', 'needs_you', 'watch', 'changed']
 export const SEVERITY_WORD: Record<Severity, string> = {
@@ -32,6 +32,23 @@ const pad = (n: number) => String(n).padStart(2, '0')
 export function clock(ms: number, seconds = false): string {
   const d = new Date(ms)
   return `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ''}`
+}
+
+/** "12 s ago", "5 min ago", "3 h ago"; older: "14 Jun 2025, 14:02". */
+export function seenAgo(ms: number, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000))
+  if (s < 60) return `${s} s ago`
+  if (s < 3600) return `${Math.round(s / 60)} min ago`
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`
+  return `${new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${clock(ms)}`
+}
+
+/** A connection's state, for the connections list. */
+export function connectionState(c: Pick<Connection, 'connected' | 'paused' | 'last_seen'>, now = Date.now()): string {
+  if (c.connected) return `connected · seen ${seenAgo(c.last_seen ?? now, now)}`
+  if (c.paused) return `paused · last seen ${seenAgo(c.last_seen ?? now, now)}`
+  if (c.last_seen) return `ended · last seen ${seenAgo(c.last_seen, now)}`
+  return 'never connected'
 }
 
 export function today(ms = Date.now()): string {

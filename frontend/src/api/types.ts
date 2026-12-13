@@ -268,6 +268,7 @@ export interface Connection {
   last_seen: number | null
   revoked: boolean
   connected: boolean
+  paused?: boolean
 }
 
 export interface NewConnection {

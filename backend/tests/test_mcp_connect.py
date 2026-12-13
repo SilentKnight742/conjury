@@ -144,7 +144,13 @@ def test_presence(agent):
     # The test clock ticks a second per read; 60 s later it has gone quiet.
     for _ in range(61):
         agent.store._clock()
-    assert agent.connections.presence(agent.space.id) == {"connected": False}
+    gone = agent.connections.presence(agent.space.id)
+    assert gone["connected"] is False
+    # Gone quiet, it still says when it was last seen (the reconnect screen).
+    assert gone["last_seen"] == p["last_seen"]
+    described = agent.connections.describe(agent.conn.id)
+    assert described["last_seen"] == p["last_seen"] and described["connected"] is False
+    assert described["paused"] is False
 
 
 def test_host_gate():

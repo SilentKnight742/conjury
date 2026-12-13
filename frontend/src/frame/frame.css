@@ -2524,3 +2524,14 @@
 .cj-status.is-paused .cj-status-dot {
   background: var(--sig-amber);
 }
+
+/* No live session: the status pill links to the connect screen. */
+a.cj-status.is-link {
+  text-decoration: none;
+  cursor: pointer;
+}
+a.cj-status.is-link:hover {
+  border-color: var(--color-ink);
+  color: var(--color-ink);
+}
+a.cj-btn { text-decoration: none; }

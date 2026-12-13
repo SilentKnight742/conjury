@@ -1358,3 +1358,22 @@ input[aria-disabled='true'] {
 .connections li .grow {
   display: block;
 }
+
+/* The reconnect screen: a built space's facts. */
+.space-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.space-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+}
+.space-facts dt {
+  color: var(--color-text-muted);
+}
+.space-facts dd {
+  margin: 0;
+}

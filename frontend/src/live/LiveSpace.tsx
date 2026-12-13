@@ -57,8 +57,10 @@ export function LiveSpace({ space, children }: { space: number; children: ReactN
     }
     return openStream(space, after, {
       onOpen: setStreamOpen,
-      onPresence: (p: Presence) =>
-        qc.setQueryData<SpaceStatus>(['status', space], (s) => (s ? { ...s, agent: p } : s)),
+      onPresence: (p: Presence) => {
+        qc.setQueryData<SpaceStatus>(['status', space], (s) => (s ? { ...s, agent: p } : s))
+        void qc.invalidateQueries({ queryKey: ['connections', space] })
+      },
       onEvent: (ev) => {
         setStreamed((list) => [...list, ev].slice(-300))
         if (ev.status === 'applied') {

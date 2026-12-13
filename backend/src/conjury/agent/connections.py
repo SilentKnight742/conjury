@@ -186,14 +186,17 @@ class Connections:
         live = [r for r in rows if self._live(r)]
         if not live:
             # The mapping session stopped waiting after the idle time.
+            seen = [r["last_seen"] for r in rows if r["last_seen"] is not None]
+            last = {"last_seen": max(seen)} if seen else {}
             if rows and self._paused(rows[0]):
                 return {
                     "connected": False,
                     "paused": True,
                     "connection": rows[0]["id"],
                     "resume": "/mcp__conjury__map",
+                    **last,
                 }
-            return {"connected": False}
+            return {"connected": False, **last}
         r = live[0]
         return {
             "connected": True,

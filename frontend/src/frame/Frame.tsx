@@ -460,6 +460,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
         agent={agentState(status, !!agent)}
         onTrail={(id) => goTo(id)}
         onUp={up}
+        connectTo={`/spaces/${space}/connect`}
       />
       <main className="cj-stage">
         {canvas && lay && (
@@ -675,9 +676,11 @@ export function Frame({ space, node, status }: { space: number; node: number; st
             <InfoCard
               title="Claude Code paused"
               text={`no activity for about ten minutes; run ${status.agent.resume ?? '/mcp__conjury__map'} in Claude Code to resume`}
+              to={`/spaces/${space}/connect`}
+              action="Reconnect"
             />
           )}
-          {!threadOpen && !connected && canvas && !status.agent.paused && <InfoCard title="No agent connected" text="everything still reads; asking is off until Claude Code is connected" />}
+          {!threadOpen && !connected && canvas && !status.agent.paused && <InfoCard title="No agent connected" text="everything still reads; asking is off until Claude Code is connected" to={`/spaces/${space}/connect`} />}
           {!threadOpen && connected && agent && (
             <LiveLine
               doing={agent.doing}

@@ -22,13 +22,16 @@ const fake = vi.hoisted(() => ({
     },
   ]),
   confirmDelete: vi.fn(async () => ({})),
+  connections: vi.fn(async () => [] as unknown[]),
+  connect: vi.fn(async () => ({})),
   declineDelete: vi.fn(async () => ({})),
 }))
 vi.mock('../api/client', () => ({ api: fake }))
 
 import { DeleteRequests } from '../canvas/Overlays'
 import { Dock } from '../frame/Chrome'
-import { OutlineReview, Questions } from './Setup'
+import { ConnectCard, OutlineReview, Questions, SpaceSummaryCard } from './Setup'
+import { connectionState } from '../lib/format'
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -151,5 +154,43 @@ describe('delete requests (undesigned)', () => {
     await waitFor(() => expect(fake.declineDelete).toHaveBeenCalledWith(40, expect.anything()))
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(fake.confirmDelete).toHaveBeenCalledWith(40, expect.anything()))
+  })
+})
+
+describe('reconnecting to a built space', () => {
+  const now = 1_800_000_000_000
+  const built: SpaceStatus = {
+    ...status,
+    agent: { connected: false, last_seen: now - 5 * 60_000 },
+    now,
+    outline: { pending: null, approved: true, nodes: 5, built: 5, waiting: [] },
+    counts: { records: 42, events: 120, gaps: 0 },
+  }
+
+  it('says nothing is rebuilt, sums the space up, and shows the real state', () => {
+    wrap(
+      <>
+        <SpaceSummaryCard status={built} />
+        <ConnectCard space={1} status={built} fresh={null} />
+      </>,
+    )
+    expect(screen.getByText('Reconnect Claude Code', { selector: 'h1' })).toBeTruthy()
+    expect(screen.getByText(/nothing is rebuilt/)).toBeTruthy()
+    expect(screen.getByText('5 built of 5 approved')).toBeTruthy()
+    expect(screen.getByText('42')).toBeTruthy()
+    expect(screen.getAllByText('5 min ago').length).toBeGreaterThan(0)
+    expect(screen.getByRole('status').textContent).toMatch(/Session ended, last seen 5 min ago/)
+    // None of the new-space wording.
+    expect(screen.queryByText(/What do you want to do/)).toBeNull()
+    expect(screen.queryByText(/at most three questions/)).toBeNull()
+    expect(screen.queryByText(/Nothing has connected yet/)).toBeNull()
+  })
+
+  it('labels each connection by its real state', () => {
+    const c = { id: 1, space_id: 1, actor: 'agent:1', label: 'Claude Code', created_at: 0, revoked: false }
+    expect(connectionState({ ...c, connected: true, last_seen: now - 12_000 }, now)).toBe('connected · seen 12 s ago')
+    expect(connectionState({ ...c, connected: false, paused: true, last_seen: now - 120_000 }, now)).toBe('paused · last seen 2 min ago')
+    expect(connectionState({ ...c, connected: false, last_seen: now - 3 * 3600_000 }, now)).toBe('ended · last seen 3 h ago')
+    expect(connectionState({ ...c, connected: false, last_seen: null }, now)).toBe('never connected')
   })
 })

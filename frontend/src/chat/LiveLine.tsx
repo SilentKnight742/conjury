@@ -6,6 +6,7 @@
  * input pauses Follow ("Follow paused · Resume"). Info cards (no agent) sit
  * in the same place.
  */
+import { Link } from 'react-router'
 import { SafeText } from '../ui/SafeText'
 
 export type FollowState = 'off' | 'on' | 'paused'
@@ -83,13 +84,18 @@ export function LiveLine({
   )
 }
 
-export function InfoCard({ title, text }: { title: string; text: string }) {
+export function InfoCard({ title, text, to, action }: { title: string; text: string; to?: string; action?: string }) {
   return (
     <div className="cj-liveline is-info" role="status">
       <span className="cj-status-dot is-none" aria-hidden="true" />
       <span className="cj-live-text">
         <strong>{title}</strong> · {text}
       </span>
+      {to && (
+        <Link to={to} className="cj-btn is-small">
+          {action ?? 'Connect'}
+        </Link>
+      )}
     </div>
   )
 }

@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { describeError } from '../api/errors'
 import type { NewConnection, Outline, OutlineItem, Question, SpaceStatus } from '../api/types'
-import { fromLine } from '../lib/format'
+import { connectionState, fromLine, seenAgo } from '../lib/format'
 import { Check, CloseIcon, LockIcon } from '../ui/bits'
 import { SafeText } from '../ui/SafeText'
 
@@ -59,10 +59,9 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
       void qc.invalidateQueries({ queryKey: ['status', space] })
     },
   })
-  const connected = status.agent.connected
   return (
     <section className="panel connect-card" aria-label="Connect an agent">
-      <h2>Connect an agent</h2>
+      <h2>{status.outline.approved ? 'Reconnect Claude Code' : 'Connect an agent'}</h2>
       <p className="muted">Conjury does no thinking of its own. Your agent reads, proposes and writes; Conjury checks every write.</p>
       {made ? (
         <>
@@ -93,25 +92,49 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
         </div>
       )}
       <h3><span className="step-n">{made ? 5 : '·'}</span> Status</h3>
-      {connected ? (
-        <div className="status-bar is-connected" role="status">
-          <span className="dot" aria-hidden="true" /> Claude Code connected · session {String(status.agent.connection ?? '').padStart(4, '0')}
-        </div>
-      ) : (
-        <div className="status-bar is-waiting" role="status">
-          <span className="ring-pulse" aria-hidden="true" /> Nothing has connected yet. Run the command, then type the start command in Claude Code.
-        </div>
-      )}
+      <StatusBar status={status} />
       <Connections space={space} />
       <MayDo />
     </section>
   )
 }
 
+/** The status line under the connect steps: the real presence. */
+function StatusBar({ status }: { status: SpaceStatus }) {
+  const a = status.agent
+  if (a.connected)
+    return (
+      <div className="status-bar is-connected" role="status">
+        <span className="dot" aria-hidden="true" /> Claude Code connected · session {String(a.connection ?? '').padStart(4, '0')}
+      </div>
+    )
+  if (a.paused)
+    return (
+      <div className="status-bar is-waiting" role="status">
+        <span className="ring-pulse" aria-hidden="true" /> Claude Code paused{a.last_seen ? `, last seen ${seenAgo(a.last_seen, status.now)}` : ''}. Type{' '}
+        {a.resume ?? '/mcp__conjury__map'} in its terminal to resume.
+      </div>
+    )
+  if (a.last_seen)
+    return (
+      <div className="status-bar is-waiting" role="status">
+        <span className="ring-pulse" aria-hidden="true" /> Session ended, last seen {seenAgo(a.last_seen, status.now)}. Start Claude Code again with a
+        connection's token, then type /mcp__conjury__map.
+      </div>
+    )
+  return (
+    <div className="status-bar is-waiting" role="status">
+      <span className="ring-pulse" aria-hidden="true" /> Nothing has connected yet. Run the command, then type the start command in Claude Code.
+    </div>
+  )
+}
+
 /** Undesigned: this space's connections, each removable (its token stops working). */
 function Connections({ space }: { space: number }) {
   const qc = useQueryClient()
-  const list = useQuery({ queryKey: ['connections', space], queryFn: () => api.connections(space) })
+  // Presence changes without events (a session waiting, then gone quiet):
+  // refetch on a timer as well as on every event.
+  const list = useQuery({ queryKey: ['connections', space], queryFn: () => api.connections(space), refetchInterval: 15_000 })
   const remove = useMutation({
     mutationFn: api.disconnect,
     onSettled: () => qc.invalidateQueries({ predicate: (q) => q.queryKey[1] === space }),
@@ -127,7 +150,7 @@ function Connections({ space }: { space: number }) {
             <span className={`dot${c.connected ? '' : ' is-off'}`} aria-hidden="true" />
             <span className="grow">
               {c.label} · <span className="mono">{c.actor}</span> ·{' '}
-              <span className="muted">{c.connected ? 'connected' : c.last_seen ? 'not seen lately' : 'never connected'}</span>
+              <span className="muted">{connectionState(c)}</span>
             </span>
             <button type="button" className="btn" onClick={() => remove.mutate(c.id)} disabled={remove.isPending}>
               Remove
@@ -170,6 +193,47 @@ export function BriefCard({ status }: { status: SpaceStatus }) {
           <span className="muted">Connect an agent (on the right). Your brief is kept; the agent starts as soon as it connects.</span>
         )}
       </div>
+    </section>
+  )
+}
+
+/** Reconnecting to a built space: what is there, and that nothing is rebuilt. */
+export function SpaceSummaryCard({ status }: { status: SpaceStatus }) {
+  const repo = status.brief.repo?.replace(/^https?:\/\/(github\.com\/)?/, '')
+  const a = status.agent
+  const seen = a.connected ? 'connected now' : a.last_seen ? seenAgo(a.last_seen, status.now) : 'never'
+  return (
+    <section className="panel brief-card" aria-label="This space">
+      <h1>Reconnect Claude Code</h1>
+      <p className="muted">It picks up where it left off; nothing is rebuilt.</p>
+      <h3>Your brief</h3>
+      <blockquote className="brief-text">
+        <SafeText text={status.brief.text} />
+      </blockquote>
+      {repo && (
+        <>
+          <h3>Repository</h3>
+          <div className="repo-field mono">
+            {repo}
+            <span className="tag">public · read-only</span>
+          </div>
+        </>
+      )}
+      <h3>The space</h3>
+      <dl className="space-facts">
+        <div>
+          <dt>Nodes</dt>
+          <dd>{status.outline.built} built of {status.outline.nodes} approved</dd>
+        </div>
+        <div>
+          <dt>Records</dt>
+          <dd>{status.counts.records}</dd>
+        </div>
+        <div>
+          <dt>Agent last seen</dt>
+          <dd>{seen}</dd>
+        </div>
+      </dl>
     </section>
   )
 }

@@ -27,13 +27,18 @@ export function Header({
   agent,
   onTrail,
   onUp,
+  connectTo,
 }: {
   trail: { id: number; title: string }[]
   summary: string
   agent: AgentState
   onTrail: (id: number) => void
   onUp: () => void
+  /** Where to (re)connect Claude Code; the pill links there while no session is live. */
+  connectTo?: string
 }) {
+  const offline = agent === 'none' || agent === 'paused' || agent === 'lost'
+
   return (
     <header className="cj-header">
       <Link to="/" className="cj-brand" aria-label="All spaces" />
@@ -56,10 +61,17 @@ export function Header({
       </button>
       <span className="cj-header-sep" aria-hidden="true" />
       <p className="cj-summary"><SafeText text={summary} /></p>
-      <span className={`cj-status is-${agent}`} role="status">
-        <span className="cj-status-dot" aria-hidden="true" />
-        {AGENT_TEXT[agent]}
-      </span>
+      {offline && connectTo ? (
+        <Link to={connectTo} className={`cj-status is-${agent} is-link`} role="status" title="Connect Claude Code">
+          <span className="cj-status-dot" aria-hidden="true" />
+          {AGENT_TEXT[agent]} · Connect
+        </Link>
+      ) : (
+        <span className={`cj-status is-${agent}`} role="status">
+          <span className="cj-status-dot" aria-hidden="true" />
+          {AGENT_TEXT[agent]}
+        </span>
+      )}
     </header>
   )
 }
