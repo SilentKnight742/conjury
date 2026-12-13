@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { describeError } from '../api/errors'
 import type { NewConnection, Outline, OutlineItem, Question, SpaceStatus } from '../api/types'
-import { canonicalRepo, connectionState, fromLine, seenAgo } from '../lib/format'
+import { canonicalRepo, connectHint, connectionState, fromLine, seenAgo } from '../lib/format'
 import { Check, CloseIcon, LockIcon } from '../ui/bits'
 import { SafeText } from '../ui/SafeText'
 
@@ -84,9 +84,7 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
       ) : (
         <div className="no-token">
           <p className="muted">
-            {status.connections
-              ? 'This space has a connection. Its token was shown once, when it was made; Claude Code still has it.'
-              : 'Make a connection for this space: you get an address and a command for Claude Code.'}
+            {connectHint(status)}
           </p>
           <button type="button" className="btn btn-primary" onClick={() => connect.mutate()} disabled={connect.isPending}>
             {status.connections ? 'New connection' : 'Create a connection'}

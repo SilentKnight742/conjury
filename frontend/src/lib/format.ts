@@ -1,5 +1,5 @@
 /** Small formatting helpers shared by the screens. */
-import type { Cell, Connection, Count, EventRow, FieldMap, Mark, RecordView, Rollup, Severity, Signal } from '../api/types'
+import type { Cell, Connection, SpaceStatus, Count, EventRow, FieldMap, Mark, RecordView, Rollup, Severity, Signal } from '../api/types'
 
 export const SEVERITY_ORDER: Severity[] = ['act_now', 'needs_you', 'watch', 'changed']
 export const SEVERITY_WORD: Record<Severity, string> = {
@@ -61,6 +61,20 @@ export function canonicalRepo(given: string): string | null {
   const name = m[2].replace(/\.git$/, '')
   if (!name || m[1].startsWith('.') || name.startsWith('.')) return null
   return `https://github.com/${m[1]}/${name}`
+}
+
+/** The connect card's line above "New connection", from the real state:
+ * a token is shown once, so only a live session is sure to still have it. */
+export function connectHint(s: Pick<SpaceStatus, 'agent' | 'connections'>): string {
+  const a = s.agent
+  if (!s.connections) return 'Make a connection for this space: you get an address and a command for Claude Code.'
+  if (a.connected)
+    return `Claude Code is connected now (session ${String(a.connection ?? '').padStart(4, '0')}); nothing to do here. Make a new connection only for a second session.`
+  if (a.paused)
+    return `Claude Code paused but is still running: type ${a.resume ?? '/mcp__conjury__map'} in its terminal. If you closed that terminal, make a new connection.`
+  if (a.last_seen)
+    return 'The last session ended. Its token still works if you kept it (it was shown only once); otherwise make a new connection.'
+  return "This space has a connection nothing has used yet. If you don't have its token (it was shown only once), make a new connection."
 }
 
 /** A connection's state, for the connections list. */

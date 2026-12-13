@@ -31,7 +31,7 @@ vi.mock('../api/client', () => ({ api: fake }))
 import { DeleteRequests } from '../canvas/Overlays'
 import { Dock } from '../frame/Chrome'
 import { ConnectCard, OutlineReview, Questions, SpaceSummaryCard } from './Setup'
-import { connectionState } from '../lib/format'
+import { connectHint, connectionState } from '../lib/format'
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -191,6 +191,21 @@ describe('reconnecting to a built space', () => {
     expect(screen.queryByText(/What do you want to do/)).toBeNull()
     expect(screen.queryByText(/at most three questions/)).toBeNull()
     expect(screen.queryByText(/Nothing has connected yet/)).toBeNull()
+  })
+
+  it('says what the connect card can do, by the real state', () => {
+    const at = (agent: SpaceStatus['agent']) => connectHint({ agent, connections: 1 })
+    expect(at({ connected: true, connection: 7 })).toMatch(/connected now \(session 0007\); nothing to do here/)
+    expect(at({ connected: false, paused: true, resume: '/mcp__conjury__map' })).toMatch(/paused .* type \/mcp__conjury__map/)
+    const ended = at({ connected: false, last_seen: now - 60_000 })
+    expect(ended).toMatch(/ended\. Its token still works if you kept it/)
+    expect(ended).toMatch(/otherwise make a new connection/)
+    expect(ended).not.toMatch(/Claude Code still has it/)
+    expect(at({ connected: false })).toMatch(/nothing has used yet/)
+    expect(connectHint({ agent: { connected: false }, connections: 0 })).toMatch(/^Make a connection/)
+    // On the reconnect screen of an ended session, the card says so.
+    wrap(<ConnectCard space={1} status={built} fresh={null} />)
+    expect(screen.getByText(/Its token still works if you kept it/)).toBeTruthy()
   })
 
   it('labels each connection by its real state', () => {
