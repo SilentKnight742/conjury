@@ -140,7 +140,8 @@ them off a screenshot.
 - [ ] The root holds the repo's overview: what it is, how the areas fit
       (steps, one row), the files at the top, build commands, CI on main,
       releases, people, and **one** MAP object (it draws the root's own
-      layer: target the root node). Areas are never MAP objects: Conjury
+      layer: target the root node) in a section of its own, 1200 wide and 1
+      column, so the areas read at full size. Areas are never MAP objects: Conjury
       draws them on the MAP, and on a canvas a child is a node card
       (`place_node_card`).
 - [ ] An area holds its own work: its files, its issues, its CI jobs, how a

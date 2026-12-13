@@ -164,6 +164,30 @@ describe('the block registry', () => {
     expect(container.querySelector('.cj-title')?.textContent).toBe('cursor.rs')
   })
 
+  it('scales the MAP down to its width, never up (run 2 clipped its last card)', async () => {
+    const { MapGraph } = await import('./MapCards')
+    const card = (id: number) => ({
+      id, title: `Area ${id}`, kind: 'code.area', explored: 'light', short: '', summary: null, count: 1,
+      count_unit: 'file', signal: null, signals: 0, badges: [], inside: { count: 0, label: null },
+    })
+    const cards = [1, 2, 3, 4, 5, 6, 7].map(card)
+    const edges = [1, 2, 3, 4, 5, 6].map((i) => ({ from: i, to: i + 1, kind: 'uses', label: null, style: 'solid', tainted: false }))
+    const wide = render(<MapGraph cards={cards} edges={edges as never} />)
+    const full = parseFloat((wide.container.querySelector('.cj-mapfit') as HTMLElement).style.width)
+    cleanup()
+    const fit = render(<MapGraph cards={cards} edges={edges as never} maxWidth={full * 0.8} />)
+    const box = fit.container.querySelector('.cj-mapfit') as HTMLElement
+    expect(parseFloat(box.style.width)).toBeCloseTo(full * 0.8)
+    expect((fit.container.querySelector('.cj-mapgraph') as HTMLElement).style.transform).toBe('scale(0.8)')
+    cleanup()
+    // Never below 0.75 (cards stay readable): past that it scrolls instead.
+    const tight = render(<MapGraph cards={cards} edges={edges as never} maxWidth={full / 3} />)
+    expect((tight.container.querySelector('.cj-mapgraph') as HTMLElement).style.transform).toBe('scale(0.75)')
+    cleanup()
+    const roomy = render(<MapGraph cards={cards} edges={edges as never} maxWidth={full * 2} />)
+    expect((roomy.container.querySelector('.cj-mapgraph') as HTMLElement).style.transform).toBe('')
+  })
+
   it('names the maker in footers, never a source', async () => {
     const { maker } = await import('./fields')
     expect(maker('Explainer · signer.py')).toBe('Explainer · signer.py')

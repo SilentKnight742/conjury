@@ -5,7 +5,7 @@
  * "Not possible yet". No lumen screen is built by hand.
  */
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { CanvasObject, Fields } from '../api/types'
 import { shortDate } from '../lib/format'
@@ -239,6 +239,22 @@ export function MapBlock({ obj, ctx }: BlockProps) {
   const layer = useQuery({ queryKey: ['layer', node], queryFn: () => api.layer(node!), enabled: node !== undefined })
   const kids = layer.data?.children ?? []
   const title = layer.data?.node.title ?? ''
+  // The graph scales down to the object's width: no card runs off its edge.
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [bodyW, setBodyW] = useState<number | undefined>(undefined)
+  useLayoutEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const measure = () => {
+      const cs = getComputedStyle(el)
+      setBodyW(el.clientWidth - parseFloat(cs.paddingLeft || '0') - parseFloat(cs.paddingRight || '0'))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   // Name what is inside by its kind ("4 areas", "3 parts"); a node with
   // nothing inside yet draws its own card rather than an empty map.
   const kind = kids[0]?.kind.split('.').pop() ?? 'node'
@@ -263,8 +279,8 @@ export function MapBlock({ obj, ctx }: BlockProps) {
           ⤢ Full map <kbd>M</kbd>
         </button>
       </div>
-      <div className="cj-mapobj-body">
-        {layer.data && <MapGraph cards={cards} edges={kids.length ? layer.data.edges : []} onOpen={ctx.onEnter} />}
+      <div className="cj-mapobj-body" ref={bodyRef}>
+        {layer.data && <MapGraph cards={cards} edges={kids.length ? layer.data.edges : []} onOpen={ctx.onEnter} maxWidth={bodyW} />}
       </div>
     </div>
   )

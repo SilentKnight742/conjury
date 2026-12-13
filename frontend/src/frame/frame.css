@@ -880,7 +880,8 @@
 }
 .cj-mapobj-body {
   padding: 36px 40px 40px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 .cj-mapgraph {
   position: relative;
@@ -2614,4 +2615,10 @@ a.cj-btn { text-decoration: none; }
 }
 .cj-nodecard-summary.is-one-line {
   -webkit-line-clamp: 1;
+}
+
+/* The MAP object's graph, scaled down to its width when it is wider. */
+.cj-mapfit {
+  position: relative;
+  margin: 0 auto;
 }

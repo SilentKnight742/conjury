@@ -28,6 +28,7 @@ import { useLive } from '../live/context'
 import { Pacer } from '../live/pacer'
 import { BUSY_MS } from '../live/pill'
 import { FullMap, type MapTab } from '../map/FullMap'
+import { MAP_OBJECT_CHROME, mapGraphWidth } from '../map/mapLayout'
 import { Minimap } from '../map/Minimap'
 import { Dock, Header, LeftRail, RightRail, type AgentState, type Attachable } from './Chrome'
 import { Flyout } from './Flyout'
@@ -35,6 +36,7 @@ import { filtered } from './widgetList'
 import { HereFlyout, type HereTool } from './HereFlyout'
 import { isTypingTarget, keyAction } from './keys'
 import { useFollowSwap, useGoTo } from './navigation'
+import { summaryLine } from './summary'
 
 const HEADER_H = 56
 const RING_MS = 1800 + 240
@@ -53,18 +55,6 @@ function agentState(status: SpaceStatus, working: boolean): AgentState {
   if (status.agent.paused) return 'paused'
   if (!status.agent.connected) return 'none'
   return working ? 'working' : 'idle'
-}
-
-function summaryLine(c: LayerCanvas, repo: string | undefined, isRoot: boolean): string {
-  const lasting = c.sections.filter((s) => !s.temporary)
-  const objects = lasting.reduce((n, s) => n + s.objects.length, 0)
-  const map = lasting.some((s) => s.objects.some((o) => o.block === 'map'))
-  const sections = lasting.length - (map ? 1 : 0)
-  const name = isRoot && repo ? repo.replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '') : c.node.title
-  let line = `${name} · ${sections} ${sections === 1 ? 'section' : 'sections'}, ${objects} ${objects === 1 ? 'object' : 'objects'}`
-  if (map) line += ', and the MAP'
-  else if (c.nodes.length) line += `, ${c.nodes.length} ${c.nodes.length === 1 ? 'part' : 'parts'} to go into`
-  return line
 }
 
 /** An object's name, for chips and the @ list. */
@@ -233,15 +223,24 @@ export function Frame({ space, node, status }: { space: number; node: number; st
     if (!canvas) return null
     const h = new Map<number, number>()
     for (const s of sections) for (const o of s.objects) h.set(o.id, heightOf(o))
+    // The section holding this layer's MAP is at least as wide as the map
+    // needs, so no area card is cut off (unless you sized it yourself).
+    const kids = layerQ.data?.children ?? []
+    const mapW = kids.length ? mapGraphWidth(kids.map((k) => k.id), layerQ.data?.edges ?? []) + MAP_OBJECT_CHROME : 0
+    const holdsMap = (s: CanvasSection) => s.objects.some((o) => o.block === 'map' && o.target?.id === node)
     return computeLayout({
       landing: landing ?? { w: 560, h: 480 },
-      sections: sections.map((s) => ({ ...s, objects: s.objects.map((o) => o.id) })),
+      sections: sections.map((s) => ({
+        ...s,
+        width: s.w === null && holdsMap(s) ? Math.max(s.width, Math.ceil(mapW / 10) * 10) : s.width,
+        objects: s.objects.map((o) => o.id),
+      })),
       nodes: nodeCards,
       heights: h,
       fallback: 90,
       gap,
     })
-  }, [canvas, sections, nodeCards, heightOf, landing, gap])
+  }, [canvas, sections, nodeCards, heightOf, landing, gap, layerQ.data, node])
   const zRange = useMemo<[number, number]>(() => (lay ? zBounds(lay.bounds, vp) : [0.1, 1.6]), [lay, vp])
 
   // Where you arrive: the landing card (or ?cam=far / mid for a fixed view),
