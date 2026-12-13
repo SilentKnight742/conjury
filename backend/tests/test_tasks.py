@@ -97,7 +97,7 @@ def test_helpers():
 
 def test_the_playbook_is_served(agent):
     brief = agent.call("get_brief")
-    assert brief["playbook"]["version"] == 2
+    assert brief["playbook"]["version"] == 3
     text = brief["playbook"]["text"]
     assert "Never end your turn" in text and "`diff`: draws code.diff" in text
     # v2: notes answered where they were written, cited answers, labelled
@@ -109,6 +109,9 @@ def test_the_playbook_is_served(agent):
     assert "Don't `create_node` the root" in text
     assert "experimental" in text
     assert '`"Explainer · signer.py"`' in text
+    # v3: a question about scope unless the brief states it (run 2 asked none
+    # and mapped Docs and Build and CI).
+    assert "**Always ask about scope**" in text and "Library plus tests" in text
     assert brief["wait"] == {"timeout_s": 240, "pauses_after_idle_s": 600}
     assert brief["session"] == "mapping" and brief["task"] is None
 

@@ -1,6 +1,6 @@
 ---
 playbook: code
-version: 2
+version: 3
 ---
 # Conjury playbook: the code mod
 
@@ -50,9 +50,15 @@ Conjury's tools and GitHub's read-only tools. This playbook is the whole job.
    then go on waiting. Do not ask questions again or re-propose the outline.
 2. Read the repo before asking anything: the README, the top-level tree, the
    build files, the main entry points, open issues (titles and labels only).
-3. Ask at most three short questions (`ask_questions`), and only what you
-   cannot read for yourself (what they want from the repo; how deep; which
-   part matters). Wait for the answers with `wait_for_user`.
+3. Ask one to three short questions (`ask_questions`), only what you cannot
+   read for yourself. **Always ask about scope** unless the brief already
+   states it: which parts of the repo to map, with choices such as
+   "The library only", "Library plus tests", "Everything (docs, build and
+   CI too)". Without it the outline pulls in areas the person didn't ask
+   for. Other good questions: what they want from the repo (understand it,
+   contribute, review), how deep. Wait for the answers with `wait_for_user`,
+   and build the outline from them: leave out what the scope excludes and
+   say so in the left-out list.
 4. Propose the outline (`propose_outline`, kind `initial`): one root row
    (`root: true`, "what the repo is"; it is the space itself, see section 2) and the **areas** (the repo's main
    parts, 3 to 8), each with a one-line reason tied to the brief, plus what you

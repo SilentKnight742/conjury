@@ -32,8 +32,9 @@ from .tasks import TaskDesk, message_routes
 
 RULES = """\
 You are building a Conjury space for the person's brief, through these tools only.
-1. Start from the brief (get_brief). Ask at most three short questions (ask_questions), \
-and only what you cannot read for yourself.
+1. Start from the brief (get_brief). Ask one to three short questions (ask_questions), \
+only what you cannot read for yourself; always one about scope (which parts to map: \
+library only, plus tests, everything) unless the brief states it.
 2. Propose an outline (propose_outline): the nodes you will create, each with a one-line \
 reason tied to the brief, and what you leave out. Nothing can be built until the person \
 approves it. Then build only the approved nodes (create_node with the outline item). \
