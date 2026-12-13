@@ -9,10 +9,10 @@ vi.mock('../api/client', () => ({ api: { send: vi.fn(async () => ({})) } }))
 
 import { REFUSAL_MAX, REFUSAL_MS, RefusedToasts } from './Overlays'
 
-const refused = (id: number, message = `as_of: bad ${id}`): EventRow => ({
+const refused = (id: number, message = `as_of: bad ${id}`, time = Date.now()): EventRow => ({
   id,
   space_id: 1,
-  time: id,
+  time,
   actor: 'agent:1',
   on_behalf_of: null,
   cause_id: null,
@@ -68,6 +68,12 @@ describe('refused writes', () => {
     unmount()
     mount([refused(1)])
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('do not replay old refusals when you open a space', () => {
+    mount([refused(1, 'old', Date.now() - 3_600_000), refused(2, 'new')])
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('alert').textContent).toContain('new')
   })
 
   it('keep one that asks you something until you answer or dismiss it', () => {

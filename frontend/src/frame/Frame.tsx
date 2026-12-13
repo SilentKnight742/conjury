@@ -737,8 +737,8 @@ export function Frame({ space, node, status }: { space: number; node: number; st
         </div>
         <div className="cj-overlays">
           <DeleteRequests space={space} />
-          <RefusedToasts space={space} connected={connected} />
         </div>
+        <RefusedToasts space={space} connected={connected} />
         {mapTab && canvas && lay && (
           <FullMap
             here={node}

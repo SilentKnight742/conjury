@@ -31,6 +31,7 @@ function loadSeen(space: number): number {
  * or you are pointing at it), and how many show at once. */
 export const REFUSAL_MS = 6000
 export const REFUSAL_MAX = 3
+const RECENT_MS = 60_000
 
 /** 10e: refused agent writes you have not seen, as one small stack in the
  * top-right corner (never over the middle of the canvas): newest first, at
@@ -39,9 +40,13 @@ export function RefusedToasts({ space, connected }: { space: number; connected: 
   const { activity } = useLive()
   const [seen, setSeen] = useState(() => loadSeen(space))
   const [gone, setGone] = useState<Set<number>>(new Set())
+  // Only what happens while you watch (and the minute before you came):
+  // opening a space doesn't replay a night of refusals. They stay in
+  // Developer → Events.
+  const [since] = useState(() => Date.now() - RECENT_MS)
   const refused = activity
     .flatMap((r) => (r.kind === 'event' && r.event.status === 'refused' && r.event.actor.startsWith('agent:') ? [r.event] : []))
-    .filter((e) => e.id > seen && !gone.has(e.id))
+    .filter((e) => e.id > seen && e.time >= since && !gone.has(e.id))
     .sort((x, y) => y.id - x.id)
   const shown = refused.slice(0, REFUSAL_MAX)
   const hide = (id: number) => {
