@@ -197,7 +197,10 @@ class Desk(TaskDesk):
             raise NotFound(shape)
         return r
 
-    def _built(self, item_id: int) -> int | None:
+    def _built(self, item_id: int, root: int | None = None) -> int | None:
+        """The node built from an outline item; the root row is the space itself."""
+        if root is not None:
+            return root
         row = self.store._one(
             "SELECT from_id FROM links WHERE kind = ? AND to_type = 'record' AND to_id = ?",
             (S.BUILT, item_id),
@@ -229,7 +232,7 @@ class Desk(TaskDesk):
                     "deferred": bool(v.get("deferred")),
                     "status": v["status"],
                     "note": v.get("note"),
-                    "node": self._built(r["id"]),
+                    "node": self._built(r["id"], outline["space_id"] if v.get("root") else None),
                 }
             )
         return out
@@ -624,9 +627,20 @@ class Desk(TaskDesk):
             item = next(
                 (i for i in self._approved_items(conn.space_id) if i["id"] == outline_item), None
             )
+        if item is not None and item["root"]:
+            # The root row is the space itself: it exists already, so there is
+            # nothing to create (set its cells, or set_node to change it).
+            root = self.store._one("SELECT kind FROM nodes WHERE id = ?", (conn.space_id,))
+            return {
+                "node": conn.space_id,
+                "created": False,
+                "kind": root["kind"],
+                "say": f"The root row is the space itself (node {conn.space_id}, a "
+                f"{root['kind']}); nothing was created. Put its profile and canvas on "
+                f"node {conn.space_id}.",
+            }
         if (
             item is None
-            or item["root"]
             or item["node"] is not None
             or (title is not None and title != item["title"])
         ):

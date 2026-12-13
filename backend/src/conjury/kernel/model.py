@@ -238,7 +238,8 @@ def check_value(slot: Slot, value: Any) -> Any:
             return datetime.fromisoformat(value.replace("Z", "+00:00")).isoformat()
         except ValueError:
             raise InvalidValue(
-                "cell.kind", f"{name}: must be an ISO date-time with a time zone"
+                "cell.kind",
+                f"{name}: must be an ISO date-time with a time zone, e.g. 2026-12-12T09:30:00Z",
             ) from None
     raise InvalidValue("cell.kind", f"{name}: unknown kind {k}")  # pragma: no cover
 

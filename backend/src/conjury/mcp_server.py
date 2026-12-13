@@ -188,6 +188,8 @@ def build_server(
             raise _fail(exc) from None
 
     def event_result(event: dict) -> dict:
+        if "operations" not in event:
+            return event  # nothing applied (the root row: the space itself)
         created = [o["id"] for o in event["operations"] if "id" in o]
         return {"event_id": event["id"], "created": created}
 

@@ -300,7 +300,11 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
 
     @app.post("/api/spaces", status_code=201)
     def create_space(body: NewSpace, who: Actor):
-        event = store.create_space(who, body.title, body.brief, body.repo)
+        # A space for a repo starts as the code mod's repo node: the agent's
+        # areas then sit straight inside it.
+        kinds = {k["key"] for k in store.node_kinds()}
+        kind = "code.repo" if body.repo and "code.repo" in kinds else None
+        event = store.create_space(who, body.title, body.brief, body.repo, kind=kind)
         space_id = created(event, "create_space")
         return {**store.space(who, space_id), "event": event}
 
