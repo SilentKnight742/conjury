@@ -33,3 +33,6 @@ docs/demo/frames/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# run logs (server output from real runs)
+*.log
