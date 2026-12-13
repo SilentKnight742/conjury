@@ -34,6 +34,11 @@ export function clock(ms: number, seconds = false): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ''}`
 }
 
+/** A day as a date: "14 Jun 2025" (widgets show dates, not "546 d ago"). */
+export function shortDate(ms: number): string {
+  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
 /** "12 s ago", "5 min ago", "3 h ago"; older: "14 Jun 2025, 14:02". */
 export function seenAgo(ms: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - ms) / 1000))

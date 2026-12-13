@@ -7,10 +7,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
-import type { CanvasObject } from '../api/types'
+import type { CanvasObject, Fields } from '../api/types'
+import { shortDate } from '../lib/format'
 import { SafeText } from '../ui/SafeText'
 import { MapGraph } from './MapCards'
-import { rows, text, timeAgo, val } from './fields'
+import { rows, text, val } from './fields'
 import { Badge, Body, Footer, Head, SignalLine } from './parts'
 
 export interface BlockContext {
@@ -211,14 +212,23 @@ export function ExcerptBlock({ obj }: BlockProps) {
   )
 }
 
-export function CommitBlock({ obj, ctx }: BlockProps) {
+/** What a change is, for its badge: a release, a PR or issue, or a commit (its sha). */
+function changeBadge(f: Fields): string {
+  const kind = text(f, 'kind')
+  if (kind === 'release') return 'release'
+  if (kind === 'pr') return 'PR'
+  if (kind === 'issue') return 'issue'
+  return text(f, 'sha').slice(0, 7) || 'commit'
+}
+
+export function CommitBlock({ obj }: BlockProps) {
   const f = obj.fields
   const when = Date.parse(text(f, 'when'))
   return (
     <>
-      <Head badge={<Badge>{text(f, 'sha').slice(0, 6) || 'commit'}</Badge>} title={<SafeText text={text(f, 'what')} />} tags={obj.tags} />
+      <Head mono={!!text(f, 'sha') && text(f, 'kind') !== 'release'} badge={<Badge>{changeBadge(f)}</Badge>} title={<SafeText text={text(f, 'what')} />} tags={obj.tags} />
       <Footer>
-        <SafeText text={[text(f, 'who'), Number.isNaN(when) ? '' : timeAgo(when, ctx.now)].filter(Boolean).join(' · ')} />
+        <SafeText text={[text(f, 'who'), Number.isNaN(when) ? '' : shortDate(when)].filter(Boolean).join(' · ')} />
       </Footer>
     </>
   )

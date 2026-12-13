@@ -114,6 +114,31 @@ describe('the block registry', () => {
     expect(rows[1]).toContain('2 others')
   })
 
+  it('dates changes and labels releases as releases', () => {
+    const Commit = BLOCKS.commit.render
+    const ctx = { now: Date.parse('2026-12-13T00:00:00Z'), onEnter: () => undefined, onFullMap: () => undefined }
+    const change = (kind: string, sha: string | null): CanvasObject => ({
+      ...obj('commit'),
+      tags: [],
+      fields: {
+        what: { value: kind === 'release' ? '2.2.0' : 'Remove SLSA provenance', mark: 'outside' },
+        who: { value: 'davidism', mark: 'outside' },
+        when: { value: '2025-06-14T12:00:00Z', mark: 'outside' },
+        kind: { value: kind, mark: 'outside' },
+        sha: { value: sha, mark: 'outside' },
+      },
+    })
+    const c = render(<div>{Commit({ obj: change('commit', 'b0410878b9e4'), ctx })}</div>)
+    expect(c.container.textContent).toContain('b041087')
+    expect(c.container.textContent).toContain('davidism · 14 Jun 2025')
+    expect(c.container.textContent).not.toContain('ago')
+    cleanup()
+    const r = render(<div>{Commit({ obj: change('release', 'b0410878b9e4'), ctx })}</div>)
+    expect(r.container.querySelector('.cj-badge, [class*="badge"]')?.textContent ?? r.container.textContent).toContain('release')
+    expect(r.container.textContent).not.toContain('commit')
+    expect(r.container.textContent).not.toContain('b041087')
+  })
+
   it('says "Not possible yet" for a block it does not have', () => {
     const { container } = renderBlock('gantt')
     expect(container.textContent).toContain('Not possible yet')
