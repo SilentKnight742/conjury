@@ -140,6 +140,27 @@ describe('the canvas layout', () => {
     expect([...l.sections.keys()].sort()).toEqual([1, 2, 3])
   })
 
+  it('turns a long chain into several columns, in order (run 2: the root was one column)', () => {
+    // Six sections, each `after` the one before, each ~490 px tall.
+    const chained = [1, 2, 3, 4, 5, 6].map((id) =>
+      sec(id, { after: id === 1 ? null : id - 1, objects: [id * 10, id * 10 + 1] }),
+    )
+    const heights = new Map(chained.flatMap((c) => c.objects.map((o) => [o, 400] as [number, number])))
+    const l = layout(input(chained, { heights }))
+    const r = (id: number) => l.sections.get(id)!.rect
+    const xs = [...new Set([1, 2, 3, 4, 5, 6].map((id) => r(id).x))]
+    expect(xs.length).toBeGreaterThan(1)
+    // Reading order holds: down a column, then on to the next one.
+    for (let id = 2; id <= 6; id++) {
+      const sameCol = r(id).x === r(id - 1).x
+      if (sameCol) expect(r(id).y).toBe(r(id - 1).y + r(id - 1).h + 200)
+      else expect(r(id).x).toBeGreaterThan(r(id - 1).x)
+    }
+    for (const id of [1, 2, 3, 4, 5, 6]) expect(r(id).y + r(id).h).toBeLessThanOrEqual(1800 + 200)
+    const rects = [l.landing, ...[...l.sections.values()].map((x) => x.rect)]
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) expect(overlaps(rects[i], rects[j])).toBe(false)
+  })
+
   it('wraps to a new row when the columns get too wide', () => {
     const wide = [1, 2, 3, 4, 5, 6].map((id) => sec(id, { width: 1200, columns: 4 }))
     const l = layout(input(wide))
