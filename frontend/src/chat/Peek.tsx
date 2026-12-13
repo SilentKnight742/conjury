@@ -11,7 +11,7 @@
 import { useState } from 'react'
 import type { CanvasObject, RelatedItem } from '../api/types'
 import type { BlockContext } from '../blocks/blocks'
-import { rows, text, val } from '../blocks/fields'
+import { maker, rows, text, val } from '../blocks/fields'
 import { Badge, SignalLine } from '../blocks/parts'
 import { blockFor } from '../blocks/registry'
 import { SafeText } from '../ui/SafeText'
@@ -121,7 +121,7 @@ function Content({ o, ctx }: { o: CanvasObject; ctx: BlockContext }) {
           <span className="cj-title is-large"><SafeText text={text(f, 'question')} /></span>
         </div>
         <p className="cj-peek-text"><SafeText text={text(f, 'answer')} /></p>
-        <div className="cj-footer"><SafeText text={o.made_by ?? ''} /></div>
+        <div className="cj-footer"><SafeText text={o.made_by ? maker(o.made_by) : ''} /></div>
       </>
     )
   }

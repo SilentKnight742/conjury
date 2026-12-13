@@ -108,6 +108,7 @@ def test_the_playbook_is_served(agent):
     assert '"github:pallets/itsdangerous/commit/62fde54"' in text and "2026-12-12T09:30:00Z" in text
     assert "Don't `create_node` the root" in text
     assert "experimental" in text
+    assert '`"Explainer · signer.py"`' in text
     assert brief["wait"] == {"timeout_s": 240, "pauses_after_idle_s": 600}
     assert brief["session"] == "mapping" and brief["task"] is None
 

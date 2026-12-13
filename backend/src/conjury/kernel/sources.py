@@ -94,3 +94,10 @@ def canonical_repo(given: str) -> str | None:
     if not name or owner.startswith(".") or name.startswith("."):
         return None
     return f"https://github.com/{owner}/{name}"
+
+
+def not_a_maker(made_by: str) -> bool:
+    """`made_by` names the widget that made an object ("Explainer · signer.py");
+    a source ("self", "github:…") in its place is a mix-up."""
+    m = made_by.strip().lower()
+    return m in ("self", *NOT_SOURCES) or m.startswith(("github:", "url:", "local:", "http"))

@@ -155,7 +155,10 @@ them off a screenshot.
 - [ ] Every section's `sub` says what made it ("Files widget · 9 files",
       "Explainer · how the areas fit").
 - [ ] Every object that isn't code says in `made_by` which widget made it
-      ("Issues widget · Python · 5 d"). Code, commands and repo files don't.
+      and from what: `"Explainer · signer.py"`, `"Issues widget · open"`,
+      `"Lister · test_signer.py"`. Never a source (`"self"`, `"github:…"`):
+      `made_by` is the maker, `source` is where the values came from. Code,
+      commands and repo files don't need it.
 
 **Signals**
 - [ ] Colour only for the four signals; passing and healthy stay quiet.

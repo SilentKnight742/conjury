@@ -11,7 +11,7 @@ import type { CanvasObject, Fields } from '../api/types'
 import { shortDate } from '../lib/format'
 import { SafeText } from '../ui/SafeText'
 import { MapGraph } from './MapCards'
-import { rows, text, val } from './fields'
+import { maker, rows, text, val } from './fields'
 import { Badge, Body, Footer, Head, SignalLine } from './parts'
 
 export interface BlockContext {
@@ -112,7 +112,7 @@ export function ExplanationBlock({ obj }: BlockProps) {
     <>
       <Head badge={<Badge filled>?</Badge>} title={<SafeText text={text(f, 'question')} />} tags={obj.tags} />
       <Body><SafeText text={text(f, 'answer')} /></Body>
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -123,7 +123,7 @@ export function StepBlock({ obj }: BlockProps) {
     <>
       <Head badge={<Badge>{String(val(f, 'number') ?? '')}</Badge>} title={<SafeText text={text(f, 'title')} />} tags={obj.tags} />
       <Body clamp={3}><SafeText text={text(f, 'description')} /></Body>
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -135,7 +135,7 @@ export function IssueBlock({ obj }: BlockProps) {
       <Head badge={<Badge>#{String(val(f, 'number') ?? '')}</Badge>} title={<SafeText text={text(f, 'title')} />} tags={obj.tags} />
       <SignalLine signal={obj.signal} />
       {text(f, 'summary', 'relation') && <Body clamp={2}><SafeText text={text(f, 'summary', 'relation').split('\n')[0]} /></Body>}
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -162,7 +162,7 @@ export function ListBlock({ obj }: BlockProps) {
     <>
       <Head title={<SafeText text={text(f, 'title')} />} tags={obj.tags} />
       <Rows items={rows(f, 'rows')} />
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -183,7 +183,7 @@ export function TrackerBlock({ obj }: BlockProps) {
         <span style={{ width: `${Math.min(1, Math.max(0, p)) * 100}%` }} />
       </div>
       <Rows items={items} />
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -195,7 +195,7 @@ export function PersonBlock({ obj }: BlockProps) {
     <>
       <Head badge={<Badge filled>{handle.replace(/^@/, '').slice(0, 2)}</Badge>} title={<SafeText text={handle} />} tags={obj.tags} />
       <Body clamp={2}><SafeText text={text(f, 'role')} /></Body>
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -308,7 +308,7 @@ export function CodeFileBlock({ obj }: BlockProps) {
         })}
       </pre>
       <Footer>
-        <SafeText text={obj.made_by ?? 'Explainer'} /> · {marks.size} {marks.size === 1 ? 'mark' : 'marks'}
+        <SafeText text={obj.made_by ? maker(obj.made_by) : 'Explainer'} /> · {marks.size} {marks.size === 1 ? 'mark' : 'marks'}
       </Footer>
     </>
   )
@@ -361,7 +361,7 @@ export function CiBlock({ obj }: BlockProps) {
           <span className="cj-ci-status"><SafeText text={r[3] ?? ''} /></span>
         </div>
       ))}
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -399,7 +399,7 @@ export function DiffBlock({ obj }: BlockProps) {
       </pre>
       {lines.length > shown.length && <div className="cj-meta-left">{lines.length - shown.length} more lines</div>}
       {text(f, 'reason') && <Body clamp={2}><SafeText text={text(f, 'reason')} /></Body>}
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -440,7 +440,7 @@ export function TestRunBlock({ obj }: BlockProps) {
           </div>
         )}
       </div>
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }

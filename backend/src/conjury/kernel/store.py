@@ -50,7 +50,13 @@ from .model import (
     Slot,
     check_value,
 )
-from .sources import NOT_SOURCE_HINT, NOT_SOURCES, normalise_source, normalise_value
+from .sources import (
+    NOT_SOURCE_HINT,
+    NOT_SOURCES,
+    normalise_source,
+    normalise_value,
+    not_a_maker,
+)
 
 REFUSAL_MAX = 300
 PAGE_MAX = 200
@@ -1537,6 +1543,12 @@ class Store:
         block = self.blocks.get(view or "")
         if block and block["footer"] and op.made_by is None:
             raise _Refuse("block.footer", f"a {view} object says which widget made it (made_by)")
+        if op.made_by is not None and not_a_maker(op.made_by):
+            raise _Refuse(
+                "made_by.format",
+                f"made_by '{op.made_by}' is a source, not a maker: say which widget made the "
+                "object and from what, e.g. 'Explainer · signer.py' or 'Issues widget · open'",
+            )
         placement_id = self._insert(
             run,
             "placements",

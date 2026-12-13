@@ -139,6 +139,13 @@ describe('the block registry', () => {
     expect(r.container.textContent).not.toContain('b041087')
   })
 
+  it('names the maker in footers, never a source', async () => {
+    const { maker } = await import('./fields')
+    expect(maker('Explainer · signer.py')).toBe('Explainer · signer.py')
+    for (const source of ['self', 'github:pallets/itsdangerous', 'url:https://x.example', '', null])
+      expect(maker(source)).toBe('Claude Code')
+  })
+
   it('says "Not possible yet" for a block it does not have', () => {
     const { container } = renderBlock('gantt')
     expect(container.textContent).toContain('Not possible yet')

@@ -56,3 +56,13 @@ export function countLine(c: { count: number | null; count_unit: string | null }
   const unit = c.count_unit ?? 'files'
   return `${c.count} ${c.count === 1 ? unit.replace(/s$/, '') : unit}`
 }
+
+/** A footer's maker. Older objects carry a source ("self", "github:…") in
+ * made_by by mistake: that says nothing about who made them, so they read
+ * "Claude Code". */
+export function maker(madeBy: string | null | undefined): string {
+  const m = (madeBy ?? '').trim()
+  const low = m.toLowerCase()
+  if (!m || ['self', 'chat', 'user', 'agent', 'claude'].includes(low) || /^(github:|url:|local:|https?:)/.test(low)) return 'Claude Code'
+  return m
+}
