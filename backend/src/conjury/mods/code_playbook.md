@@ -104,7 +104,9 @@ wait fails with a timeout error, use 50). Then handle each item:
   `reply_to` the message id. Short: one to four sentences.
   **Cite what you rely on**: every map object your answer uses goes in `refs`
   (their placement ids), so the person sees them as numbered cards beside
-  the reply, and the text names them by number. If nothing on the map shows
+  the reply, and the text names them by number in brackets: `[1]` for the
+  first ref, `[2]` for the second ("signs with the newest key [1]"); other
+  forms like "(1, 2)" show no marker. If nothing on the map shows
   what you rely on, first place it on that layer (an excerpt of the code, a
   steps card, an explanation; `show_on_canvas` for a one-off), then cite it.
   Cite only what this reply uses, not everything nearby. A reply that relies

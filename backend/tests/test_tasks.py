@@ -112,6 +112,7 @@ def test_the_playbook_is_served(agent):
     # v3: a question about scope unless the brief states it (run 2 asked none
     # and mapped Docs and Build and CI).
     assert "**Always ask about scope**" in text and "Library plus tests" in text
+    assert "in brackets: `[1]`" in text
     assert brief["wait"] == {"timeout_s": 240, "pauses_after_idle_s": 600}
     assert brief["session"] == "mapping" and brief["task"] is None
 
