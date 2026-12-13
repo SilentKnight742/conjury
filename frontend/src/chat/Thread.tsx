@@ -5,9 +5,8 @@
  * a wing card peeks it in the centre; the thread and the dock dock together
  * on the other side. Every value from the agent or GitHub is SafeText.
  */
-import { Fragment, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { ThreadMessage, ThreadRef } from '../api/types'
-import { WING_LATEST } from './wings'
 import type { BlockContext } from '../blocks/blocks'
 import { blockFor } from '../blocks/registry'
 import { Icon } from '../frame/icons'
@@ -46,6 +45,8 @@ export function ThreadColumn({
   onHover,
   onOpenWidget,
   onChangeWidget,
+  current = null,
+  onSelect,
 }: {
   space: number
   messages: ThreadMessage[]
@@ -53,13 +54,40 @@ export function ThreadColumn({
   onHover: (n: number | null) => void
   onOpenWidget: (id: number) => void
   onChangeWidget: (title: string) => void
+  /** The message whose citations the wings show. */
+  current?: number | null
+  onSelect?: (id: number) => void
 }) {
+  // Opens at the latest message and follows new ones, unless you scrolled up
+  // to read something earlier.
+  const box = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+  const last = messages.length ? messages[messages.length - 1].id : null
+  useLayoutEffect(() => {
+    const el = box.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [last])
   return (
-    <div className="cj-thread" role="log" aria-label="General thread">
+    <div
+      ref={box}
+      className="cj-thread"
+      role="log"
+      aria-label="General thread"
+      onScroll={(e) => {
+        const el = e.currentTarget
+        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+      }}
+    >
       {messages.map((m) => {
         const mine = actorKind(m.author) === 'user'
+        const cites = m.refs.length > 0 && m.kind !== 'action'
         return (
-          <div key={m.id} className={`cj-msg${mine ? ' is-mine' : ''}${m.kind === 'action' ? ' is-action' : ''}`}>
+          <div
+            key={m.id}
+            className={`cj-msg${mine ? ' is-mine' : ''}${m.kind === 'action' ? ' is-action' : ''}${cites && current === m.id ? ' is-current' : ''}${cites ? ' is-citing' : ''}`}
+            aria-current={cites && current === m.id ? 'true' : undefined}
+            onClick={cites && onSelect ? () => onSelect(m.id) : undefined}
+          >
             <div className="cj-msg-body">
               <Markers text={String(m.text.value ?? '')} refs={m.refs} hover={hover} onHover={onHover} />
               {mine && m.refs.length > 0 && (
@@ -145,9 +173,12 @@ export function Wing({
   slot,
   onHover,
   onPeek,
+  more = 0,
 }: {
   side: 'left' | 'right'
   refs: ThreadRef[]
+  /** Cited but not shown (past the wing limit). */
+  more?: number
   here: number
   hover: number | null
   peek: number | null
@@ -157,11 +188,10 @@ export function Wing({
   onHover: (n: number | null) => void
   onPeek: (n: number) => void
 }) {
-  const shown = refs.slice(-WING_LATEST)
-  const earlier = refs.length - shown.length
+  const shown = refs
   return (
     <div className={`cj-wing is-${side}`} aria-label={`${side} wing`}>
-      {earlier > 0 && <div className="cj-wing-earlier">+{earlier} earlier</div>}
+      {more > 0 && <div className="cj-wing-earlier">+{more} more in this reply</div>}
       {shown.map((r, i) => {
         const Block = blockFor(r.object.block).render
         const f = from(r)

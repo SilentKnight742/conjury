@@ -21,7 +21,8 @@ import { World } from '../canvas/World'
 import { LiveLine, InfoCard, type FollowState } from '../chat/LiveLine'
 import { Peek, type PeekItem } from '../chat/Peek'
 import { Switcher, ThreadColumn, Wing } from '../chat/Thread'
-import { wingsOf } from '../chat/wings'
+import { useThreadFocus } from '../chat/threadFocus'
+import { currentReply, wingsOf } from '../chat/wings'
 import { agentAt as whereIsAgent } from '../live/agent'
 import { useLive } from '../live/context'
 import { Pacer } from '../live/pacer'
@@ -96,7 +97,8 @@ export function Frame({ space, node, status }: { space: number; node: number; st
   const [filters, setFilters] = useState<Record<number, string | null>>({})
   const [overlaysOff, setOverlaysOff] = useState<Set<number>>(new Set())
   const [freshWidget, setFreshWidget] = useState<number | null>(null)
-  const [threadOpen, setThreadOpen] = useState(params.get('thread') === '1')
+  const thread = useThreadFocus(params.get('thread') === '1')
+  const { open: threadOpen, setOpen: setThreadOpen, selected: selectedMsg, select: setSelectedMsg } = thread
   const [switcher, setSwitcher] = useState(false)
   const [peek, setPeek] = useState<number | null>(() => (params.get('peek') ? Number(params.get('peek')) : null))
   const [hover, setHover] = useState<number | null>(null)
@@ -404,6 +406,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
   const send = async (t: string, refs: number[]) => {
     await api.sendRefs(node, t, refs)
     setAttached([])
+    thread.sent()
     void qc.invalidateQueries({ queryKey: ['thread', space] })
   }
 
@@ -414,7 +417,8 @@ export function Frame({ space, node, status }: { space: number; node: number; st
 
   // ---------- the thread: wings and the peek ----------
   const messages = useMemo(() => threadQ.data?.messages ?? [], [threadQ.data])
-  const wings = useMemo(() => wingsOf(messages), [messages])
+  const current = useMemo(() => currentReply(messages, selectedMsg), [messages, selectedMsg])
+  const wings = useMemo(() => wingsOf(current), [current])
   const allRefs = useMemo(() => [...wings.left, ...wings.right], [wings])
   const peeked = peek !== null ? (allRefs.find((r) => r.n === peek) ?? null) : null
   const peekSide: 'left' | 'right' | null = peeked ? (wings.left.includes(peeked) ? 'left' : 'right') : null
@@ -624,7 +628,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
             {!peeked && (
               <>
                 <Wing side="left" refs={wings.left} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('left')} onHover={setHover} onPeek={(n) => (setPeekStack([]), setPeek(n))} />
-                <Wing side="right" refs={wings.right} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('right')} onHover={setHover} onPeek={(n) => (setPeekStack([]), setPeek(n))} />
+                <Wing side="right" refs={wings.right} more={wings.more} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('right')} onHover={setHover} onPeek={(n) => (setPeekStack([]), setPeek(n))} />
               </>
             )}
             {peeked && peekItem && (
@@ -665,6 +669,12 @@ export function Frame({ space, node, status }: { space: number; node: number; st
               messages={messages}
               hover={hover}
               onHover={setHover}
+              current={current?.id ?? null}
+              onSelect={(id) => {
+                setPeek(null)
+                setPeekStack([])
+                setSelectedMsg(id)
+              }}
               onOpenWidget={(id) => {
                 setThreadOpen(false)
                 setOpen({ kind: 'widget', id })

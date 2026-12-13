@@ -2535,3 +2535,11 @@ a.cj-status.is-link:hover {
   color: var(--color-ink);
 }
 a.cj-btn { text-decoration: none; }
+
+/* A message that cites map objects: click it to show what it cites. */
+.cj-msg.is-citing {
+  cursor: pointer;
+}
+.cj-msg.is-citing.is-current .cj-msg-body {
+  box-shadow: 0 0 0 1.5px var(--color-ink);
+}
