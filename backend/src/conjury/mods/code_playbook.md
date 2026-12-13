@@ -1,6 +1,6 @@
 ---
 playbook: code
-version: 1
+version: 2
 ---
 # Conjury playbook: the code mod
 
@@ -22,14 +22,26 @@ Conjury's tools and GitHub's read-only tools. This playbook is the whole job.
 3. **Never write to GitHub.** No comments, issues, PRs, reviews, labels or
    pushes. Conjury writes nothing outside itself; the person pushes.
 4. **Write only through Conjury's tools**, and give every value a `source`:
-   `"self"` for your own words, or where it came from
-   (`"github:owner/repo#431"`, `"github:owner/repo/path/to/file.py"`).
+   `"self"` for your own words, or where it came from. Exactly these forms:
+   - `"self"`: your own words, including your summary of what the person said
+   - `"github:pallets/itsdangerous"`: the repo
+   - `"github:pallets/itsdangerous#389"`: an issue or a PR
+   - `"github:pallets/itsdangerous/blob/main/src/itsdangerous/signer.py"`: a
+     file at a ref (`"github:pallets/itsdangerous/src/itsdangerous/signer.py"`
+     when the ref doesn't matter)
+   - `"github:pallets/itsdangerous/commit/62fde54"`: a commit
+   - `"url:https://itsdangerous.palletsprojects.com/en/stable/"`: anything else
+   `"chat"`, `"user"` or a bare file name are refused: they name no place.
+   Dates and times are ISO with a zone: `as_of` `"2026-12-12T09:30:00Z"`.
 5. **Compose only from tested blocks.** The blocks you may place are listed at
    the end of this playbook (from `list_shapes`). Anything the person asks for
    that no block can do: reply "not possible yet" in one line, say what you
    did instead if anything, and `report_gap`.
 6. **Never end your turn.** After every action your next call is
    `wait_for_user`. The only exception is `paused` (section 3).
+7. **A guess is labelled as a guess.** When you answer beyond what you read
+   (cost, speed, intent, history), start that sentence with "Guess:" and say
+   what it rests on. Never state a guess as a fact.
 
 ## 1. Start: the brief, questions, the outline
 
@@ -42,19 +54,27 @@ Conjury's tools and GitHub's read-only tools. This playbook is the whole job.
    cannot read for yourself (what they want from the repo; how deep; which
    part matters). Wait for the answers with `wait_for_user`.
 4. Propose the outline (`propose_outline`, kind `initial`): one root row
-   (`root: true`, "what the repo is") and the **areas** (the repo's main
+   (`root: true`, "what the repo is"; it is the space itself, see section 2) and the **areas** (the repo's main
    parts, 3 to 8), each with a one-line reason tied to the brief, plus what you
    leave out and why. Wide and shallow: areas only. Parts come when the person
    enters an area.
 5. Wait for the decision. If declined, read the note and propose again.
    Nothing is built before approval; the tools refuse it.
+6. **Notes on rows.** The decision carries the person's note on each row.
+   Answer a note inside the node built from **that row**: on its canvas (a
+   section that does what the note asks) or in its profile. Never in a child,
+   a sibling or a later layer. A note on the root row is answered on the
+   root's canvas.
 
 ## 2. Build: wide and shallow first
 
 For the root and each approved area:
 
-1. `create_node` with the outline item; kind `code.repo` for the root,
-   `code.area` for areas. Give each a profile record (`code.profile`):
+1. **The root is the space itself**: it already exists as a `code.repo`
+   node (its id is the space id in `get_brief`). Don't `create_node` the root
+   row; put its profile and canvas on the space node. For each area,
+   `create_node` with the outline item and kind `code.area`. Give the root and
+   each area a profile record (`code.profile`):
    `short` ("Python"), `summary` (one line), `purpose`, `core_idea` and
    `how_used` (two or three lines each: they make the layer's landing card),
    `count` and `count_unit`, `language`, `path`, `activity` and `as_of`.
@@ -75,8 +95,14 @@ Call `wait_for_user` with `timeout_s` set to `wait.timeout_s` from
 wait fails with a timeout error, use 50). Then handle each item:
 
 - **`message`**: answer it with `post_message` on the node it came from,
-  `reply_to` the message id. Short: one to four sentences; point at canvas
-  objects with `refs` (their placement ids) rather than describing them. If it
+  `reply_to` the message id. Short: one to four sentences.
+  **Cite what you rely on**: every map object your answer uses goes in `refs`
+  (their placement ids), so the person sees them as numbered cards beside
+  the reply, and the text names them by number. If nothing on the map shows
+  what you rely on, first place it on that layer (an excerpt of the code, a
+  steps card, an explanation; `show_on_canvas` for a one-off), then cite it.
+  Cite only what this reply uses, not everything nearby. A reply that relies
+  on nothing on the map (a yes/no, a pointer to the chat) has no refs. If it
   asks for a widget, see section 5. If it asks to work on an issue ("take
   #12"), see section 6.
 - **`entered`**: the person went into a node. That is your go-ahead to map its
@@ -155,7 +181,10 @@ section (`show_on_canvas`). If no tested block can do it: reply "Not possible
 yet: <what is missing>", `report_gap` (what was asked, which block is
 missing, what you did instead), and pass `gap` to `post_message`.
 
-## 6. Working on code (a task)
+## 6. Working on code (a task) — experimental
+
+Coding tasks are experimental in this release: follow this section only when
+the person asks for a task.
 
 When the person asks you to work on an issue ("take #12", "fix #12"):
 

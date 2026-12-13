@@ -97,9 +97,17 @@ def test_helpers():
 
 def test_the_playbook_is_served(agent):
     brief = agent.call("get_brief")
-    assert brief["playbook"]["version"] >= 1
+    assert brief["playbook"]["version"] == 2
     text = brief["playbook"]["text"]
     assert "Never end your turn" in text and "`diff`: draws code.diff" in text
+    # v2: notes answered where they were written, cited answers, labelled
+    # guesses, exact source and date forms, the root is the space.
+    assert "Answer a note inside the node built from **that row**" in text
+    assert "**Cite what you rely on**" in text and "first place it on that layer" in text
+    assert '"Guess:"' in text
+    assert '"github:pallets/itsdangerous/commit/62fde54"' in text and "2026-12-12T09:30:00Z" in text
+    assert "Don't `create_node` the root" in text
+    assert "experimental" in text
     assert brief["wait"] == {"timeout_s": 240, "pauses_after_idle_s": 600}
     assert brief["session"] == "mapping" and brief["task"] is None
 
