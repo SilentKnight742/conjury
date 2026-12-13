@@ -250,6 +250,11 @@ def build_server(
                 connections.touch(conn, active=True)
                 return {"items": items, "timed_out": False}
             if connections.idle_ms(conn) >= settings.agent_idle_s * 1000:
+                if desk.waiting_on_person(conn.space_id):
+                    # Waiting on the person is not idling: the clock starts
+                    # again from now.
+                    connections.touch(conn, active=True)
+                    continue
                 connections.pause(conn)
                 return {
                     "items": [],

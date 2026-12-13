@@ -474,6 +474,20 @@ class Desk(TaskDesk):
             return None
         return out
 
+    def waiting_on_person(self, space_id: int) -> bool:
+        """Something only the person can move on: an open question, an outline
+        to approve, a delete or scope request to decide. Time spent waiting on
+        it does not count toward the idle pause."""
+        if any(q["answer"] is None for q in self.questions_view(space_id)):
+            return True
+        if any(o["status"] == "proposed" for o in self._outlines(space_id)):
+            return True
+        return any(
+            _values(r).get("status") == "pending"
+            for shape in (S.DELETE_REQUEST, S.SCOPE_REQUEST)
+            for r in self._records(space_id, shape)
+        )
+
     def questions_view(self, space_id: int) -> list[dict]:
         out = []
         for r in self._records(space_id, S.QUESTION):

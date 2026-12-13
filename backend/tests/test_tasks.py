@@ -267,3 +267,29 @@ def test_an_idle_session_pauses_and_any_call_resumes(agent):
     assert presence["resume"] == "/mcp__conjury__map"
     agent.call("get_brief")
     assert agent.connections.presence(agent.space.id)["connected"] is True
+
+
+def test_waiting_on_the_person_does_not_count_as_idle(agent):
+    clock = {"t": 1_800_000_000_000}
+    agent.store._clock = lambda: clock["t"]
+    # An outline waiting for approval: an hour later, still waiting, not paused.
+    outline = agent.outline([{"title": "lumen", "reason": "The repo.", "root": True}])
+    clock["t"] += 3_600_000
+    out = agent.call("wait_for_user", timeout_s=1)
+    assert not out.get("paused")
+    assert agent.connections.presence(agent.space.id)["connected"] is True
+    # Approved: nothing waits on the person, so the idle clock runs again,
+    # from when the waiting stopped counting.
+    agent.approve(outline["id"])
+    agent.call("wait_for_user", timeout_s=1)  # takes the approval
+    clock["t"] += 601_000
+    assert agent.call("wait_for_user", timeout_s=1)["paused"] is True
+
+
+def test_open_questions_and_requests_count_as_waiting(agent):
+    assert agent.desk.waiting_on_person(agent.space.id) is False
+    agent.call("ask_questions", questions=[{"text": "Docs too?", "choices": ["Yes", "No"]}])
+    assert agent.desk.waiting_on_person(agent.space.id) is True
+    q = agent.desk.questions_view(agent.space.id)[0]
+    agent.desk.answer(agent.user, q["id"], "Yes")
+    assert agent.desk.waiting_on_person(agent.space.id) is False
