@@ -249,6 +249,19 @@ def test_the_canvas_has_a_landing_card_sections_and_node_cards(store):
     assert all(s["fog"] for s in query["sections"])
     assert {o["block"] for s in query["sections"] for o in s["objects"]} == {"fog"}
     assert query["landing"]["cta"]["kind"] == "read"
+    # Fog file cards carry the names the profile lists.
+    assert layers._fog_names("src/itsdangerous/serializer.py, _json.py") == [
+        "serializer.py",
+        "_json.py",
+    ]
+    assert layers._fog_names("src/itsdangerous/") == []
+    named = layers._fog(2, "files", ["serializer.py", "_json.py"])[1]
+    assert [o["fields"]["name"]["value"] for o in named["objects"]] == ["serializer.py", "_json.py"]
+    assert named["sub"] == "2 files · names only"
+    # Once the agent puts a section on a light layer, the fog goes.
+    sp.apply(op(op="create_section", canvas=lu.n["Query layer"], title="Planner"))
+    query = layers.canvas(store, sp.user, lu.n["Query layer"])
+    assert [s["title"] for s in query["sections"]] == ["Planner"]
     # An empty layer says so.
     empty = layers.canvas(store, sp.user, lu.n["Tests"])
     assert empty["landing"]["empty"] and empty["landing"]["cta"]["kind"] == "ask"

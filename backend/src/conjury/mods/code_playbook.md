@@ -133,7 +133,10 @@ them off a screenshot.
       parts itself: fill the profile, don't make a section for it.
 - [ ] The root holds the repo's overview: what it is, how the areas fit
       (steps, one row), the files at the top, build commands, CI on main,
-      releases, people, the MAP object.
+      releases, people, and **one** MAP object (it draws the root's own
+      layer: target the root node). Areas are never MAP objects: Conjury
+      draws them on the MAP, and on a canvas a child is a node card
+      (`place_node_card`).
 - [ ] An area holds its own work: its files, its issues, its CI jobs, how a
       call travels through it (steps), explanations, notes, and its parts as
       node cards (`place_node_card`, `touches` the sections they relate to).

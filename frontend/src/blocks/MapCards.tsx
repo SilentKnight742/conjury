@@ -46,6 +46,11 @@ export function MapCard({ card, onOpen, current }: { card: LayerCard; onOpen?: (
       {card.badges.slice(0, 2).map((b, i) => (
         <BadgePill key={i} b={b} />
       ))}
+      {card.summary?.value ? (
+        <span className={`cj-nodecard-summary${card.badges.length ? ' is-one-line' : ''}`}>
+          <SafeText text={String(card.summary.value)} />
+        </span>
+      ) : null}
       {inside && <span className="cj-mapcard-inside"><SafeText text={inside} /></span>}
     </button>
   )

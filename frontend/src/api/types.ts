@@ -384,6 +384,8 @@ export interface CanvasNodeCard {
   explored: string
   count: number | null
   count_unit: string | null
+  /** The child's profile line. */
+  summary?: MarkedCell | null
   contents: string[]
   signal: Tone | null
   badges: Badge[]

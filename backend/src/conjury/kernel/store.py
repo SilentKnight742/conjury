@@ -1540,6 +1540,13 @@ class Store:
                 "and split by the natural key (area, label, kind)",
             )
         view = self._block_for(run, tt, tid, op.view)
+        if view == "map" and (tt != "node" or tid != canvas["id"]):
+            # Run 1 placed a MAP per area: each drew an empty "0 areas of X".
+            raise _Refuse(
+                "map.target",
+                "a MAP object draws the layer it sits on (its own canvas node); for a "
+                "child, place its node card (place_node_card)",
+            )
         block = self.blocks.get(view or "")
         if block and block["footer"] and op.made_by is None:
             raise _Refuse("block.footer", f"a {view} object says which widget made it (made_by)")

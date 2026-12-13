@@ -52,7 +52,8 @@ export function ringOf(obj: CanvasObject, selected: boolean): 'fail' | 'fresh' |
 }
 
 export function countLine(c: { count: number | null; count_unit: string | null }): string {
-  if (c.count === null || c.count === undefined) return ''
+  // A zero says nothing on a card ("0 own tests", "0 areas"): leave it out.
+  if (c.count === null || c.count === undefined || c.count === 0) return ''
   const unit = c.count_unit ?? 'files'
   return `${c.count} ${c.count === 1 ? unit.replace(/s$/, '') : unit}`
 }

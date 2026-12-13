@@ -522,6 +522,18 @@
   background: var(--color-fog);
   border-radius: var(--r-card);
 }
+.cj-fog.has-name {
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+}
+.cj-fog-name {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* signals: glyphs never animate */
 .cj-glyph {
@@ -806,6 +818,9 @@
   flex-wrap: wrap;
   overflow: hidden;
   max-height: 22px;
+}
+.cj-nodecard-badges:empty {
+  display: none;
 }
 .cj-nodecard-foot {
   margin-top: auto;
@@ -2575,4 +2590,18 @@ a.cj-btn { text-decoration: none; }
   font-size: 12px;
   color: var(--color-text-muted);
   cursor: pointer;
+}
+
+/* A node card's middle: the child's one-line profile. */
+.cj-nodecard-summary {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-text-2);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.cj-nodecard-summary.is-one-line {
+  -webkit-line-clamp: 1;
 }

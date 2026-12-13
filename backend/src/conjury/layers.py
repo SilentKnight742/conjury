@@ -625,11 +625,24 @@ def mark_seen(store: Store, actor: str, node_id: int) -> dict:
     return {"node": node_id, "seen": last}
 
 
-def _fog(count: int | None, unit: str) -> list[dict]:
-    """A layer not read yet: outlines only. Where a call travels (one row of
-    steps) and the files, known by name only."""
+def _fog_names(path: str | None) -> list[str]:
+    """File names from a profile's `path` ("src/x/serializer.py, _json.py"),
+    when it lists files rather than a folder."""
+    names = []
+    for part in (path or "").split(","):
+        name = part.strip().rstrip("/").rsplit("/", 1)[-1]
+        if name and "." in name and not part.strip().endswith("/"):
+            names.append(name)
+    return names[:FOG_FILES]
 
-    def section(sid, title, sub, width, columns, n, height, after):
+
+def _fog(count: int | None, unit: str, names: list[str] | None = None) -> list[dict]:
+    """A layer not read yet: outlines only. Where a call travels (one row of
+    steps) and the files, known by name only (the names, when the profile
+    lists them)."""
+    names = names or []
+
+    def section(sid, title, sub, width, columns, n, height, after, labels=()):
         return {
             "id": sid,
             "title": title,
@@ -650,7 +663,14 @@ def _fog(count: int | None, unit: str) -> list[dict]:
                     "id": sid * 100 - i,
                     "block": "fog",
                     "target": None,
-                    "fields": {"height": {"value": height, "mark": "none"}},
+                    "fields": {
+                        "height": {"value": height, "mark": "none"},
+                        **(
+                            {"name": {"value": labels[i], "mark": "agent"}}
+                            if i < len(labels)
+                            else {}
+                        ),
+                    },
                     "made_by": None,
                     "signal": None,
                     "tags": [],
@@ -660,11 +680,13 @@ def _fog(count: int | None, unit: str) -> list[dict]:
             ],
         }
 
-    files = min(count or 6, FOG_FILES)
+    files = len(names) or min(count or 6, FOG_FILES)
     sub = f"{count} {unit} · names only" if count else "names only"
+    if not names:
+        sub = f"{count} {unit} · not read yet" if count else "not read yet"
     return [
         section(-1, "How a call travels", "not read yet", 1200, 4, 4, 96, None),
-        section(-2, "Files", sub, 1100, 3, files, 52, -1),
+        section(-2, "Files", sub, 1100, 3, files, 52, -1, names),
     ]
 
 
@@ -722,8 +744,17 @@ def canvas(store: Store, actor: str, node_id: int) -> dict:
         )
     profile = _profile(store, node_id)
     lasting = [s for s in sections if not s["temporary"]]
-    if node["explored"] == "light":
-        sections = _fog(_v(profile, "count"), _v(profile, "count_unit") or "files") + sections
+    # Fog only until the layer has sections of its own: while the agent maps
+    # it, blank outlines beside real objects read as broken cards.
+    if node["explored"] == "light" and not lasting:
+        sections = (
+            _fog(
+                _v(profile, "count"),
+                _v(profile, "count_unit") or "files",
+                _fog_names(_v(profile, "path")),
+            )
+            + sections
+        )
     kids = [k for k in tree.children.get(node_id, []) if tree.visible(k) and not _is_file(tree, k)]
     placed = {
         r["node_id"]: json.loads(r["touches"])
@@ -741,6 +772,8 @@ def canvas(store: Store, actor: str, node_id: int) -> dict:
                 "explored": card["explored"],
                 "count": card["count"],
                 "count_unit": card["count_unit"],
+                # The profile's one line fills the card's middle.
+                "summary": card["summary"],
                 "contents": _contents(tree, k),
                 "signal": card["signal"] and TONES[card["signal"]],
                 "badges": card["badges"],

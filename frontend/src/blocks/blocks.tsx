@@ -238,26 +238,45 @@ export function MapBlock({ obj, ctx }: BlockProps) {
   const node = obj.target?.id
   const layer = useQuery({ queryKey: ['layer', node], queryFn: () => api.layer(node!), enabled: node !== undefined })
   const kids = layer.data?.children ?? []
+  const title = layer.data?.node.title ?? ''
+  // Name what is inside by its kind ("4 areas", "3 parts"); a node with
+  // nothing inside yet draws its own card rather than an empty map.
+  const kind = kids[0]?.kind.split('.').pop() ?? 'node'
+  const noun = kind === 'area' || kind === 'part' ? kind : 'node'
+  const cards = kids.length ? kids : layer.data ? [layer.data.node] : []
   return (
     <div className="cj-mapobj">
       <div className="cj-mapobj-head">
         <span className="cj-mapobj-title">MAP</span>
         <span className="cj-meta-left">
-          {kids.length} {kids.length === 1 ? 'area' : 'areas'} of <SafeText text={layer.data?.node.title ?? ''} /> · click one to go into its canvas
+          {kids.length ? (
+            <>
+              {kids.length} {kids.length === 1 ? noun : `${noun}s`} of <SafeText text={title} /> · click one to go into its canvas
+            </>
+          ) : (
+            <>
+              <SafeText text={title} /> · nothing mapped inside yet · click to go in
+            </>
+          )}
         </span>
         <button type="button" className="cj-btn is-quiet" onPointerDown={(e) => e.stopPropagation()} onClick={ctx.onFullMap}>
           ⤢ Full map <kbd>M</kbd>
         </button>
       </div>
       <div className="cj-mapobj-body">
-        {layer.data && <MapGraph cards={kids} edges={layer.data.edges} onOpen={ctx.onEnter} />}
+        {layer.data && <MapGraph cards={cards} edges={kids.length ? layer.data.edges : []} onOpen={ctx.onEnter} />}
       </div>
     </div>
   )
 }
 
 export function FogBlock({ obj }: BlockProps) {
-  return <div className="cj-fog" style={{ height: Number(val(obj.fields, 'height') ?? 64) }} aria-label="Not read yet" />
+  const name = text(obj.fields, 'name')
+  return (
+    <div className={`cj-fog${name ? ' has-name' : ''}`} style={{ height: Number(val(obj.fields, 'height') ?? 64) }} aria-label={name ? `${name}, not read yet` : 'Not read yet'}>
+      {name && <span className="cj-fog-name mono"><SafeText text={name} /></span>}
+    </div>
+  )
 }
 
 export function NotPossible({ obj }: BlockProps) {

@@ -139,6 +139,21 @@ describe('the block registry', () => {
     expect(r.container.textContent).not.toContain('b041087')
   })
 
+  it('fills node cards with the profile line and leaves out zero counts', async () => {
+    const { NodeCard } = await import('./NodeCard')
+    const { countLine } = await import('./fields')
+    expect(countLine({ count: 0, count_unit: 'own tests' })).toBe('')
+    expect(countLine({ count: 2, count_unit: 'files' })).toBe('2 files')
+    const card = {
+      id: 3, title: 'Serializers', kind: 'code.area', explored: 'light', count: 0, count_unit: 'areas of X',
+      summary: { value: 'Signs any Python object, not just bytes.', mark: 'agent' as const },
+      contents: [], signal: null, badges: [], touches: [], placed: true,
+    }
+    const { container } = render(<NodeCard card={card} onEnter={() => undefined} />)
+    expect(container.textContent).toContain('Signs any Python object')
+    expect(container.textContent).not.toContain('0 areas')
+  })
+
   it('names the maker in footers, never a source', async () => {
     const { maker } = await import('./fields')
     expect(maker('Explainer · signer.py')).toBe('Explainer · signer.py')
