@@ -73,6 +73,7 @@ export function Steps({ at }: { at: 0 | 1 | 2 | 3 }) {
         <li key={s} className={i < at ? 'is-done' : i === at ? 'is-current' : 'is-next'} aria-current={i === at ? 'step' : undefined}>
           {i < at && '✓ '}
           {s}
+          {i === at && <span className="steps-of">{' · '}{i + 1} of {steps.length}</span>}
         </li>
       ))}
     </ol>

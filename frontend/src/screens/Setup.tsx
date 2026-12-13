@@ -530,7 +530,7 @@ export function OutlineReview({ space, outline, status, questions }: { space: nu
           {outline.items.map((item) => (
             <div key={item.id} className={`ghost-card static${removed.has(item.id) ? ' is-removed' : ''}${item.root ? ' is-root' : ''}`}>
               <span className="ghost-title">{item.title}</span>
-              <span className="ghost-sub">{item.deferred ? 'After you pick one' : item.contents}</span>
+              <span className="ghost-sub">{item.deferred ? 'After you pick one' : (item.contents ?? item.reason)}</span>
               {notes[item.id]?.trim() && !removed.has(item.id) && <span className="ghost-note">✎ note added</span>}
             </div>
           ))}

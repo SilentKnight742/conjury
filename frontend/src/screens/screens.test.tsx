@@ -111,6 +111,13 @@ describe('outline (03)', () => {
     await waitFor(() => expect(fake.approve).toHaveBeenCalledWith(7, [3], { 2: 'Docs too' }))
   })
 
+  it('previews each node as a title over its text, the root included', () => {
+    const { container } = wrap(<OutlineReview space={1} outline={outline} status={status} questions={[]} />)
+    const root = container.querySelector('.ghost-card.is-root')!
+    expect(root.querySelector('.ghost-title')?.textContent).toBe('lumen')
+    expect(root.querySelector('.ghost-sub')?.textContent).toBe('r')
+  })
+
   it('asks for changes instead when there is a request', async () => {
     wrap(<OutlineReview space={1} outline={outline} status={status} questions={[]} />)
     fireEvent.change(screen.getByPlaceholderText(/Ask for changes/), { target: { value: 'add the docs folder' } })
@@ -212,5 +219,13 @@ describe('connecting', () => {
     expect(screen.getByLabelText('Claude Code command').textContent).toContain('CONJURY_URL=http://127.0.0.1:8020')
     fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[1])
     expect(writeText).toHaveBeenCalledWith('cj_secret_token_abcd')
+  })
+})
+
+describe('the setup steps', () => {
+  it('say which step of four this is (shown on its own when narrow)', async () => {
+    const { Steps } = await import('../shell/Header')
+    const { container } = render(<Steps at={2} />)
+    expect(container.querySelector('[aria-current="step"]')?.textContent).toBe('Outline · 3 of 4')
   })
 })
