@@ -43,7 +43,9 @@ function mount(away: number | null) {
 
 describe('navigation', () => {
   beforeEach(() => {
-    vi.useFakeTimers()
+    // Only what the countdown uses: faking React's own scheduling made the
+    // first render slow under a loaded run.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     fake.enter.mockClear()
   })
   afterEach(() => {
