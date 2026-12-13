@@ -16,7 +16,7 @@ import { text } from '../blocks/fields'
 import { blockFor } from '../blocks/registry'
 import { arrivalCamera, centreOn, clampPan, contains, fitCamera, visibleWorld, zBounds, zoomAt, type Camera, type Viewport } from '../canvas/camera'
 import { layout as computeLayout, layoutSection, snap, type Rect, type SectionLayout } from '../canvas/layout'
-import { DeleteRequests, RefusedToast } from '../canvas/Overlays'
+import { DeleteRequests, RefusedToasts } from '../canvas/Overlays'
 import { World } from '../canvas/World'
 import { LiveLine, InfoCard, type FollowState } from '../chat/LiveLine'
 import { Peek, type PeekItem } from '../chat/Peek'
@@ -737,9 +737,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
         </div>
         <div className="cj-overlays">
           <DeleteRequests space={space} />
-          <div className="toasts">
-            <RefusedToast space={space} connected={connected} />
-          </div>
+          <RefusedToasts space={space} connected={connected} />
         </div>
         {mapTab && canvas && lay && (
           <FullMap
