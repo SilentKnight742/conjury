@@ -15,6 +15,7 @@ export function agentPill(status: SpaceStatus, questions: Question[] = [], now =
   const o = status.outline
   const unbuilt = o.approved && o.built < o.nodes
   if (!status.agent.connected) {
+    if (status.agent.paused) return { tone: 'paused', text: `Claude Code paused · run ${status.agent.resume ?? '/mcp__conjury__map'} to resume` }
     if (unbuilt) return { tone: 'paused', text: 'Claude Code disconnected · build paused' }
     return { tone: 'none', text: 'No agent connected' }
   }

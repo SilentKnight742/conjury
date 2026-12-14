@@ -43,7 +43,7 @@ def test_open_delete_requests_limit():
 
 
 def test_per_call_limits(agent):
-    assert "validation error" in agent.fails("wait_for_user", timeout_s=51)
+    assert "validation error" in agent.fails("wait_for_user", timeout_s=601)
     assert "validation error" in agent.fails("recent_events", limit=51)
     assert "validation error" in agent.fails(
         "post_message", node=agent.space.id, text="x" * 4001, source="self"

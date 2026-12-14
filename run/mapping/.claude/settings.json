@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__conjury__*",
+      "mcp__github__*"
+    ],
+    "deny": [
+      "Bash",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "Read",
+      "Glob",
+      "Grep",
+      "WebFetch",
+      "WebSearch",
+      "Agent"
+    ]
+  },
+  "enabledMcpjsonServers": [
+    "conjury",
+    "github"
+  ]
+}

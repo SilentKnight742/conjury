@@ -23,6 +23,12 @@ class Settings:
     allowed_hosts: tuple[str, ...] = field(default=DEFAULT_HOSTS)
     # A connection counts as connected for this long after its last call.
     agent_presence_s: int = 60
+    # wait_for_user's longest wait: under Claude Code's 5-minute idle limit
+    # for HTTP MCP calls (its per-server `timeout` must be raised to 300000).
+    agent_wait_s: int = 240
+    # With no message, entered node or decision for this long, the session
+    # pauses: wait_for_user says so and the agent ends its turn.
+    agent_idle_s: int = 600
     # Session limits per agent connection.
     agent_max_calls: int = 5000
     agent_max_writes: int = 2000
@@ -60,6 +66,8 @@ def load_settings() -> Settings:
             else DEFAULT_HOSTS
         ),
         agent_presence_s=_int("CONJURY_AGENT_PRESENCE_S", 60),
+        agent_wait_s=_int("CONJURY_AGENT_WAIT_S", 240),
+        agent_idle_s=_int("CONJURY_AGENT_IDLE_S", 600),
         agent_max_calls=_int("CONJURY_AGENT_MAX_CALLS", 5000),
         agent_max_writes=_int("CONJURY_AGENT_MAX_WRITES", 2000),
         agent_max_outlines=_int("CONJURY_AGENT_MAX_OUTLINES", 10),

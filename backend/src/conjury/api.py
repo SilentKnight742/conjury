@@ -14,7 +14,7 @@ import json
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, Path, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -28,6 +28,7 @@ from .config import Settings, load_settings
 from .kernel import BadInput, NotFound, Refused, Store
 from .kernel import ops as O
 from .kernel.query import run_query
+from .kernel.sources import canonical_repo
 from .mcp_server import build_server, services
 
 Id = Annotated[int, Path(ge=1, le=O.MAX_ID)]
@@ -109,9 +110,15 @@ class Answer(_Body):
     answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
+# JSON object keys are always strings: an id used as a key ("12") is parsed
+# as an int (lax), where O.Id is strict and would refuse it.
+KeyId = Annotated[int, Field(ge=1, le=O.MAX_ID)]
+
+
 class Approval(_Body):
     removed: list[O.Id] = Field(default_factory=list, max_length=20)
-    notes: dict[O.Id, Annotated[str, StringConstraints(max_length=1000)]] = Field(
+    # Outline item id -> the person's note on it.
+    notes: dict[KeyId, Annotated[str, StringConstraints(max_length=1000)]] = Field(
         default_factory=dict, max_length=20
     )
 
@@ -294,7 +301,16 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
 
     @app.post("/api/spaces", status_code=201)
     def create_space(body: NewSpace, who: Actor):
-        event = store.create_space(who, body.title, body.brief, body.repo)
+        repo = None
+        if body.repo and body.repo.strip():
+            repo = canonical_repo(body.repo)
+            if repo is None:
+                raise BadInput("repo: a GitHub repository, as owner/name or its URL")
+        # A space for a repo starts as the code mod's repo node: the agent's
+        # areas then sit straight inside it.
+        kinds = {k["key"] for k in store.node_kinds()}
+        kind = "code.repo" if repo and "code.repo" in kinds else None
+        event = store.create_space(who, body.title, body.brief, repo, kind=kind)
         space_id = created(event, "create_space")
         return {**store.space(who, space_id), "event": event}
 
@@ -498,12 +514,22 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     def connect_agent(space_id: Id, who: Actor, body: NewConnection | None = None):
         conn, token = connections.create(who, space_id, (body or NewConnection()).label)
         url = f"{settings.public_url}/mcp"
+        # docs/run.md: the mapping session runs from run/mapping, whose
+        # .mcp.json reads the token from ${CONJURY_TOKEN}: pasted, never saved.
+        # printf + read -rs works in zsh and bash (read -p is bash only). Claude
+        # Code starts with no prompt: it would look /mcp__conjury__map up before
+        # its MCP servers connect. The person types `start` once they have.
+        # CONJURY_URL: run/mapping/.mcp.json reads it (default port 8000), so
+        # it must name this server. --permission-mode default: whatever the
+        # person's own default is, every tool outside the allow list asks.
         command = (
-            f"claude mcp add --transport http conjury {url} "
-            f'--header "Authorization: Bearer {token}"'
+            f"cd run/mapping && export CONJURY_URL={settings.public_url} && "
+            "printf 'Conjury token: ' && read -rs CONJURY_TOKEN && echo && "
+            "export CONJURY_TOKEN && claude --permission-mode default"
         )
+        start = "/mcp__conjury__map"
         # The token is shown once; only its hash is kept.
-        return {"connection": conn, "token": token, "url": url, "command": command}
+        return {"connection": conn, "token": token, "url": url, "command": command, "start": start}
 
     @app.get("/api/spaces/{space_id}/agents")
     def list_agents(space_id: Id, who: Actor):
@@ -550,7 +576,7 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
 
     @app.get("/api/spaces/{space_id}/thread")
     def thread(space_id: Id, who: Actor):
-        return layers.thread(store, who, space_id)
+        return layers.thread(store, who, space_id, desk)
 
     @app.post("/api/widgets/{widget_id}/place", status_code=201)
     def place_widget(widget_id: Id, body: PlaceWidget, who: Actor):
@@ -579,6 +605,50 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     @app.post("/api/delete-requests/{request_id}/decline")
     def decline_delete(request_id: Id, who: Actor):
         return {"event": desk.decline_delete(who, request_id)}
+
+    # ---------- working on code (tasks) ----------
+
+    @app.get("/api/spaces/{space_id}/tasks")
+    def tasks(space_id: Id, who: Actor):
+        return desk.tasks(who, space_id)
+
+    @app.post("/api/tasks/{task_id}/approve")
+    def approve_task(task_id: Id, who: Actor):
+        return {"event": desk.decide_task(who, task_id, True)}
+
+    @app.post("/api/tasks/{task_id}/decline")
+    def decline_task(task_id: Id, who: Actor):
+        return {"event": desk.decide_task(who, task_id, False)}
+
+    @app.post("/api/tasks/{task_id}/session", status_code=201)
+    def start_task_session(task_id: Id, who: Actor):
+        # The token is returned once, for scripts/task_session.py; only its
+        # hash is kept.
+        out = desk.start_task_session(who, task_id)
+        out["url"] = f"{settings.public_url}/mcp"
+        return out
+
+    @app.get("/api/agent/task")
+    def agent_task(authorization: str = Header(default="", max_length=300)):
+        """For scripts/task_session.py: the task a task token is bound to and
+        its scope. Authenticated by the agent token, like /mcp."""
+        token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else None
+        try:
+            conn = connections.authenticate(token)
+        except Unauthorised:
+            raise HTTPException(401, "unknown or removed token") from None
+        brief = desk.task_brief(conn)
+        if brief is None:
+            raise HTTPException(404, "this token is not a task session")
+        return brief
+
+    @app.post("/api/scope-requests/{request_id}/approve")
+    def approve_scope(request_id: Id, who: Actor):
+        return {"event": desk.decide_scope(who, request_id, True)}
+
+    @app.post("/api/scope-requests/{request_id}/decline")
+    def decline_scope(request_id: Id, who: Actor):
+        return {"event": desk.decide_scope(who, request_id, False)}
 
     # ---------- queries and attention ----------
 

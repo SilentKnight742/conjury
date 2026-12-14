@@ -5,7 +5,7 @@
  * replace the toasts at checkpoint 2.)
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { describeError } from '../api/errors'
@@ -27,52 +27,103 @@ function loadSeen(space: number): number {
   }
 }
 
-/** 10e: the latest refused agent write you have not seen yet. */
-export function RefusedToast({ space, connected }: { space: number; connected: boolean }) {
+/** How long a refusal stays before it fades (unless it asks you something
+ * or you are pointing at it), and how many show at once. */
+export const REFUSAL_MS = 6000
+export const REFUSAL_MAX = 3
+const RECENT_MS = 60_000
+
+/** 10e: refused agent writes you have not seen, as one small stack in the
+ * top-right corner (never over the middle of the canvas): newest first, at
+ * most three, each fading after a few seconds. */
+export function RefusedToasts({ space, connected }: { space: number; connected: boolean }) {
   const { activity } = useLive()
   const [seen, setSeen] = useState(() => loadSeen(space))
-  const ask = useMutation({ mutationFn: (text: string) => api.send(space, text) })
-  const refused = activity.find(
-    (r): r is { kind: 'event'; event: EventRow } => r.kind === 'event' && r.event.status === 'refused' && r.event.actor.startsWith('agent:'),
-  )?.event
-  if (!refused || refused.id <= seen) return null
-  const dismiss = () => {
-    setSeen(refused.id)
-    try {
-      window.localStorage.setItem(seenKey(space), String(refused.id))
-    } catch {
-      // per-viewer convenience only
-    }
+  const [gone, setGone] = useState<Set<number>>(new Set())
+  // Only what happens while you watch (and the minute before you came):
+  // opening a space doesn't replay a night of refusals. They stay in
+  // Developer → Events.
+  const [since] = useState(() => Date.now() - RECENT_MS)
+  const refused = activity
+    .flatMap((r) => (r.kind === 'event' && r.event.status === 'refused' && r.event.actor.startsWith('agent:') ? [r.event] : []))
+    .filter((e) => e.id > seen && e.time >= since && !gone.has(e.id))
+    .sort((x, y) => y.id - x.id)
+  const shown = refused.slice(0, REFUSAL_MAX)
+  const hide = (id: number) => {
+    setGone((g) => {
+      const next = new Set([...g, id])
+      // Once nothing is left showing, remember the newest as seen.
+      if (refused.every((e) => next.has(e.id))) {
+        const top = Math.max(seen, ...next)
+        setSeen(top)
+        try {
+          window.localStorage.setItem(seenKey(space), String(top))
+        } catch {
+          // per-viewer convenience only
+        }
+      }
+      return next
+    })
   }
-  const named = refused.refusal?.message.match(/create node '([^']*)'/)?.[1]
-  const outline = refused.refusal?.code === 'outline.approved_only'
+  if (!shown.length) return null
   return (
-    <div className="toast" role="alert">
-      <span className="avatar avatar-refused" aria-hidden="true">✕</span>
+    <div className="cj-refusals" aria-label="Refused writes">
+      {shown.map((e) => (
+        <RefusedToast key={e.id} space={space} event={e} connected={connected} onGone={() => hide(e.id)} />
+      ))}
+      {refused.length > shown.length && (
+        <button type="button" className="cj-refusals-more" onClick={() => refused.forEach((e) => hide(e.id))}>
+          +{refused.length - shown.length} more refused · clear all
+        </button>
+      )}
+    </div>
+  )
+}
+
+function RefusedToast({ space, event, connected, onGone }: { space: number; event: EventRow; connected: boolean; onGone: () => void }) {
+  const ask = useMutation({ mutationFn: (text: string) => api.send(space, text) })
+  const [hold, setHold] = useState(false)
+  const named = event.refusal?.message.match(/create node '([^']*)'/)?.[1]
+  const outline = event.refusal?.code === 'outline.approved_only'
+  const asks = !!named && connected
+  // Fades on its own unless it offers you an action or you point at it. The
+  // callback is read through a ref so a re-render doesn't restart the clock.
+  const goneRef = useRef(onGone)
+  useEffect(() => {
+    goneRef.current = onGone
+  })
+  useEffect(() => {
+    if (asks || hold) return
+    const t = window.setTimeout(() => goneRef.current(), REFUSAL_MS)
+    return () => window.clearTimeout(t)
+  }, [asks, hold])
+  return (
+    <div className="toast cj-refusal" role="alert" onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)}>
+      <span className="cj-glyph is-fail" aria-hidden="true" />
       <div className="toast-text">
         <strong>
-          Refused: <SafeText text={named ? `create node '${named}'` : refused.refusal?.message} />
+          Refused: <SafeText text={named ? `create node '${named}'` : event.refusal?.message} />
         </strong>
         <span className="muted">
           {outline ? 'Not in the outline you approved. ' : ''}Nothing changed, and Claude Code was told why.
         </span>
         {ask.error && <span className="error-line">{describeError(ask.error)}</span>}
       </div>
-      {named && connected && (
+      {asks && (
         <button
           type="button"
           className="btn btn-primary"
           onClick={() =>
             ask.mutate(`Please propose "${named}" as an outline addition, with a reason; don't build it before I approve.`, {
-              onSuccess: dismiss,
+              onSuccess: onGone,
             })
           }
         >
           Ask for {named}
         </button>
       )}
-      <button type="button" className="btn" onClick={dismiss}>
-        Dismiss
+      <button type="button" className="btn" aria-label="Dismiss" onClick={onGone}>
+        ✕
       </button>
     </div>
   )

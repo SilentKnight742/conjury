@@ -33,11 +33,18 @@ export function Head({
     <div className="cj-head">
       {badge}
       <span className={`cj-title${mono ? ' is-mono' : ''}`}>{title}</span>
-      {tags?.map((t) => (
-        <span key={`${t.widget}-${t.record}`} className="cj-tag">
-          ◎ <SafeText text={t.tag} />
+      {!!tags?.length && (
+        // One group that wraps under the title when both don't fit: the
+        // name is never squeezed to "c…" by its tags.
+        <span className="cj-tags">
+          {tags.slice(0, 3).map((t) => (
+            <span key={`${t.widget}-${t.record}`} className="cj-tag">
+              ◎ <SafeText text={t.tag} />
+            </span>
+          ))}
+          {tags.length > 3 && <span className="cj-tag is-more">+{tags.length - 3}</span>}
         </span>
-      ))}
+      )}
       {meta !== undefined && meta !== '' && <span className="cj-meta">{meta}</span>}
     </div>
   )

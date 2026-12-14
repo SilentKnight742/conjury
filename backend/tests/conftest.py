@@ -82,10 +82,10 @@ def store() -> Store:
 class Space:
     """A space plus helpers for building batches in tests."""
 
-    def __init__(self, store: Store, visitor: str = "visitor-one-0000000"):
+    def __init__(self, store: Store, visitor: str = "visitor-one-0000000", kind: str | None = None):
         self.store = store
         self.user = store.user_actor(visitor)
-        event = store.create_space(self.user, "lumen", "My first contribution.")
+        event = store.create_space(self.user, "lumen", "My first contribution.", kind=kind)
         self.id = event["operations"][0]["id"]
         self.brief = event["operations"][2]["id"]
 
@@ -145,13 +145,14 @@ class Agent:
         store: Store | None = None,
         cfg: Settings | None = None,
         visitor: str = "visitor-one-0000000",
+        kind: str | None = None,
     ):
         from conjury.mcp_server import build_server, services
 
         self.store = store or make_store()
         self.settings = cfg or settings()
         self.connections, self.desk = services(self.store, self.settings)
-        self.space = Space(self.store, visitor)
+        self.space = Space(self.store, visitor, kind=kind)
         self.user = self.space.user
         _info, self.token = self.connections.create(self.user, self.space.id)
         self.conn = self.connections.authenticate(self.token)

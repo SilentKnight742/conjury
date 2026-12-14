@@ -5,12 +5,13 @@
  * "Not possible yet". No lumen screen is built by hand.
  */
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
-import type { CanvasObject } from '../api/types'
+import type { CanvasObject, Fields } from '../api/types'
+import { shortDate } from '../lib/format'
 import { SafeText } from '../ui/SafeText'
 import { MapGraph } from './MapCards'
-import { rows, text, timeAgo, val } from './fields'
+import { maker, rows, text, val } from './fields'
 import { Badge, Body, Footer, Head, SignalLine } from './parts'
 
 export interface BlockContext {
@@ -111,7 +112,7 @@ export function ExplanationBlock({ obj }: BlockProps) {
     <>
       <Head badge={<Badge filled>?</Badge>} title={<SafeText text={text(f, 'question')} />} tags={obj.tags} />
       <Body><SafeText text={text(f, 'answer')} /></Body>
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -122,7 +123,7 @@ export function StepBlock({ obj }: BlockProps) {
     <>
       <Head badge={<Badge>{String(val(f, 'number') ?? '')}</Badge>} title={<SafeText text={text(f, 'title')} />} tags={obj.tags} />
       <Body clamp={3}><SafeText text={text(f, 'description')} /></Body>
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -134,7 +135,7 @@ export function IssueBlock({ obj }: BlockProps) {
       <Head badge={<Badge>#{String(val(f, 'number') ?? '')}</Badge>} title={<SafeText text={text(f, 'title')} />} tags={obj.tags} />
       <SignalLine signal={obj.signal} />
       {text(f, 'summary', 'relation') && <Body clamp={2}><SafeText text={text(f, 'summary', 'relation').split('\n')[0]} /></Body>}
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -161,7 +162,7 @@ export function ListBlock({ obj }: BlockProps) {
     <>
       <Head title={<SafeText text={text(f, 'title')} />} tags={obj.tags} />
       <Rows items={rows(f, 'rows')} />
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -182,7 +183,7 @@ export function TrackerBlock({ obj }: BlockProps) {
         <span style={{ width: `${Math.min(1, Math.max(0, p)) * 100}%` }} />
       </div>
       <Rows items={items} />
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -194,7 +195,7 @@ export function PersonBlock({ obj }: BlockProps) {
     <>
       <Head badge={<Badge filled>{handle.replace(/^@/, '').slice(0, 2)}</Badge>} title={<SafeText text={handle} />} tags={obj.tags} />
       <Body clamp={2}><SafeText text={text(f, 'role')} /></Body>
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }
@@ -211,14 +212,23 @@ export function ExcerptBlock({ obj }: BlockProps) {
   )
 }
 
-export function CommitBlock({ obj, ctx }: BlockProps) {
+/** What a change is, for its badge: a release, a PR or issue, or a commit (its sha). */
+function changeBadge(f: Fields): string {
+  const kind = text(f, 'kind')
+  if (kind === 'release') return 'release'
+  if (kind === 'pr') return 'PR'
+  if (kind === 'issue') return 'issue'
+  return text(f, 'sha').slice(0, 7) || 'commit'
+}
+
+export function CommitBlock({ obj }: BlockProps) {
   const f = obj.fields
   const when = Date.parse(text(f, 'when'))
   return (
     <>
-      <Head badge={<Badge>{text(f, 'sha').slice(0, 6) || 'commit'}</Badge>} title={<SafeText text={text(f, 'what')} />} tags={obj.tags} />
+      <Head mono={!!text(f, 'sha') && text(f, 'kind') !== 'release'} badge={<Badge>{changeBadge(f)}</Badge>} title={<SafeText text={text(f, 'what')} />} tags={obj.tags} />
       <Footer>
-        <SafeText text={[text(f, 'who'), Number.isNaN(when) ? '' : timeAgo(when, ctx.now)].filter(Boolean).join(' · ')} />
+        <SafeText text={[text(f, 'who'), Number.isNaN(when) ? '' : shortDate(when)].filter(Boolean).join(' · ')} />
       </Footer>
     </>
   )
@@ -228,26 +238,61 @@ export function MapBlock({ obj, ctx }: BlockProps) {
   const node = obj.target?.id
   const layer = useQuery({ queryKey: ['layer', node], queryFn: () => api.layer(node!), enabled: node !== undefined })
   const kids = layer.data?.children ?? []
+  const title = layer.data?.node.title ?? ''
+  // The graph scales down to the object's width: no card runs off its edge.
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [bodyW, setBodyW] = useState<number | undefined>(undefined)
+  useLayoutEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const measure = () => {
+      const cs = getComputedStyle(el)
+      setBodyW(el.clientWidth - parseFloat(cs.paddingLeft || '0') - parseFloat(cs.paddingRight || '0'))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // Name what is inside by its kind ("4 areas", "3 parts"); a node with
+  // nothing inside yet draws its own card rather than an empty map.
+  const kind = kids[0]?.kind.split('.').pop() ?? 'node'
+  const noun = kind === 'area' || kind === 'part' ? kind : 'node'
+  const cards = kids.length ? kids : layer.data ? [layer.data.node] : []
   return (
     <div className="cj-mapobj">
       <div className="cj-mapobj-head">
         <span className="cj-mapobj-title">MAP</span>
         <span className="cj-meta-left">
-          {kids.length} {kids.length === 1 ? 'area' : 'areas'} of <SafeText text={layer.data?.node.title ?? ''} /> · click one to go into its canvas
+          {kids.length ? (
+            <>
+              {kids.length} {kids.length === 1 ? noun : `${noun}s`} of <SafeText text={title} /> · click one to go into its canvas
+            </>
+          ) : (
+            <>
+              <SafeText text={title} /> · nothing mapped inside yet · click to go in
+            </>
+          )}
         </span>
         <button type="button" className="cj-btn is-quiet" onPointerDown={(e) => e.stopPropagation()} onClick={ctx.onFullMap}>
           ⤢ Full map <kbd>M</kbd>
         </button>
       </div>
-      <div className="cj-mapobj-body">
-        {layer.data && <MapGraph cards={kids} edges={layer.data.edges} onOpen={ctx.onEnter} />}
+      <div className="cj-mapobj-body" ref={bodyRef}>
+        {layer.data && <MapGraph cards={cards} edges={kids.length ? layer.data.edges : []} onOpen={ctx.onEnter} maxWidth={bodyW} />}
       </div>
     </div>
   )
 }
 
 export function FogBlock({ obj }: BlockProps) {
-  return <div className="cj-fog" style={{ height: Number(val(obj.fields, 'height') ?? 64) }} aria-label="Not read yet" />
+  const name = text(obj.fields, 'name')
+  return (
+    <div className={`cj-fog${name ? ' has-name' : ''}`} style={{ height: Number(val(obj.fields, 'height') ?? 64) }} aria-label={name ? `${name}, not read yet` : 'Not read yet'}>
+      {name && <span className="cj-fog-name mono"><SafeText text={name} /></span>}
+    </div>
+  )
 }
 
 export function NotPossible({ obj }: BlockProps) {
@@ -298,7 +343,7 @@ export function CodeFileBlock({ obj }: BlockProps) {
         })}
       </pre>
       <Footer>
-        <SafeText text={obj.made_by ?? 'Explainer'} /> · {marks.size} {marks.size === 1 ? 'mark' : 'marks'}
+        <SafeText text={obj.made_by ? maker(obj.made_by) : 'Explainer'} /> · {marks.size} {marks.size === 1 ? 'mark' : 'marks'}
       </Footer>
     </>
   )
@@ -351,7 +396,86 @@ export function CiBlock({ obj }: BlockProps) {
           <span className="cj-ci-status"><SafeText text={r[3] ?? ''} /></span>
         </div>
       ))}
-      <Footer><SafeText text={obj.made_by} /></Footer>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
+    </>
+  )
+}
+
+/** A change the agent made in your clone during a task (blocks.md: Diff). */
+export function DiffBlock({ obj }: BlockProps) {
+  const f = obj.fields
+  const path = text(f, 'path')
+  const added = val(f, 'added')
+  const removed = val(f, 'removed')
+  const lines = text(f, 'diff')
+    .split('\n')
+    .filter((l) => !l.startsWith('+++') && !l.startsWith('---') && !l.startsWith('diff --git') && !l.startsWith('index '))
+  const shown = lines.slice(0, 12)
+  return (
+    <>
+      <Head
+        mono
+        badge={<Badge>diff</Badge>}
+        title={<SafeText text={path} />}
+        meta={<span className="mono">+{String(added ?? 0)} −{String(removed ?? 0)}</span>}
+        tags={obj.tags}
+      />
+      <pre className="cj-code cj-diff">
+        {shown.map((l, i) => {
+          const kind = l.startsWith('@@') ? 'hunk' : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : 'ctx'
+          return (
+            <span key={i} className={`cj-codeline is-${kind}`}>
+              {kind === 'add' || kind === 'del' ? <span className="cj-diffsign">{l[0] === '-' ? '−' : '+'}</span> : null}
+              <span className="cj-difftext">{(kind === 'add' || kind === 'del' ? l.slice(1) : l) || ' '}</span>
+              {'\n'}
+            </span>
+          )
+        })}
+      </pre>
+      {lines.length > shown.length && <div className="cj-meta-left">{lines.length - shown.length} more lines</div>}
+      {text(f, 'reason') && <Body clamp={2}><SafeText text={text(f, 'reason')} /></Body>}
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
+    </>
+  )
+}
+
+/** The result of a test run during a task (blocks.md: Test card). */
+export function TestRunBlock({ obj }: BlockProps) {
+  const f = obj.fields
+  const all = text(f, 'rows')
+    .split('\n')
+    .map((l) => l.split(' · '))
+    .filter((p) => p.length >= 2)
+  const failing = all.filter((p) => p[1] === 'failed' || p[1] === 'error')
+  const others = all.filter((p) => !(p[1] === 'failed' || p[1] === 'error'))
+  const shownOthers = failing.length ? [] : others.slice(0, 6)
+  const rest = others.length - shownOthers.length
+  return (
+    <>
+      <Head badge={<Badge>test</Badge>} title={<SafeText text={text(f, 'title')} />} tags={obj.tags} />
+      <SignalLine signal={obj.signal} />
+      <div className="cj-testrows">
+        {failing.map((p, i) => (
+          <div key={`f${i}`} className="cj-testrow is-fail">
+            <span className="cj-testmark">✗</span>
+            <span className="mono"><SafeText text={p[0]} /></span>
+            {p[2] && <span className="cj-testwhy"><SafeText text={p.slice(2).join(' · ')} /></span>}
+          </div>
+        ))}
+        {shownOthers.map((p, i) => (
+          <div key={`p${i}`} className="cj-testrow">
+            <span className="cj-testmark">{p[1] === 'skipped' ? '–' : '✓'}</span>
+            <span className="mono"><SafeText text={p[0]} /></span>
+          </div>
+        ))}
+        {rest > 0 && (
+          <div className="cj-testrow is-rest">
+            <span className="cj-testmark">✓</span>
+            <span>{rest} other{rest === 1 ? '' : 's'}</span>
+          </div>
+        )}
+      </div>
+      <Footer><SafeText text={maker(obj.made_by)} /></Footer>
     </>
   )
 }

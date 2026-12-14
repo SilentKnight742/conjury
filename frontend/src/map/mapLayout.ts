@@ -6,6 +6,21 @@
  */
 import type { LayerEdge } from '../api/types'
 
+/** A map card's size and the gaps between them (the MAP object, full map). */
+export const MAP_CARD_W = 220
+export const MAP_CARD_H = 112
+export const MAP_COL_GAP = 120
+export const MAP_ROW_GAP = 48
+/** Around the graph inside the MAP object: its body padding (40 + 40) and
+ * its frame, plus the section's own sides (16 + 16). */
+export const MAP_OBJECT_CHROME = 80 + 4 + 32
+
+/** The width a layer's map needs at full size. */
+export function mapGraphWidth(ids: number[], edges: LayerEdge[]): number {
+  const { cols } = mapLayout(ids, edges)
+  return cols * MAP_CARD_W + Math.max(0, cols - 1) * MAP_COL_GAP
+}
+
 export interface MapPos {
   id: number
   col: number

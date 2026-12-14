@@ -10,13 +10,14 @@ import type { Rails } from '../api/types'
 import { SafeText } from '../ui/SafeText'
 import { Icon } from './icons'
 
-export type AgentState = 'idle' | 'working' | 'needs' | 'lost' | 'none'
+export type AgentState = 'idle' | 'working' | 'needs' | 'lost' | 'paused' | 'none'
 
 const AGENT_TEXT: Record<AgentState, string> = {
   idle: 'Claude Code · idle',
   working: 'Claude Code · working',
   needs: 'Claude Code · needs you',
   lost: 'Claude Code · disconnected',
+  paused: 'Claude Code · paused',
   none: 'No agent connected',
 }
 
@@ -26,13 +27,18 @@ export function Header({
   agent,
   onTrail,
   onUp,
+  connectTo,
 }: {
   trail: { id: number; title: string }[]
   summary: string
   agent: AgentState
   onTrail: (id: number) => void
   onUp: () => void
+  /** Where to (re)connect Claude Code; the pill links there while no session is live. */
+  connectTo?: string
 }) {
+  const offline = agent === 'none' || agent === 'paused' || agent === 'lost'
+
   return (
     <header className="cj-header">
       <Link to="/" className="cj-brand" aria-label="All spaces" />
@@ -55,10 +61,17 @@ export function Header({
       </button>
       <span className="cj-header-sep" aria-hidden="true" />
       <p className="cj-summary"><SafeText text={summary} /></p>
-      <span className={`cj-status is-${agent}`} role="status">
-        <span className="cj-status-dot" aria-hidden="true" />
-        {AGENT_TEXT[agent]}
-      </span>
+      {offline && connectTo ? (
+        <Link to={connectTo} className={`cj-status is-${agent} is-link`} role="status" title="Connect Claude Code">
+          <span className="cj-status-dot" aria-hidden="true" />
+          {AGENT_TEXT[agent]} · Connect
+        </Link>
+      ) : (
+        <span className={`cj-status is-${agent}`} role="status">
+          <span className="cj-status-dot" aria-hidden="true" />
+          {AGENT_TEXT[agent]}
+        </span>
+      )}
     </header>
   )
 }
@@ -143,6 +156,7 @@ export interface Attachable {
 export function Dock({
   layer,
   connected,
+  offline,
   docked,
   needsRing,
   attached,
@@ -160,6 +174,8 @@ export function Dock({
 }: {
   layer: string
   connected: boolean
+  /** The placeholder while no agent listens (paused: how to resume). */
+  offline?: string
   /** Beside a peeked card: 460 wide, on this side. */
   docked: 'left' | 'right' | null
   needsRing?: boolean
@@ -263,7 +279,7 @@ export function Dock({
           onFocus={() => onFocus(true)}
           onBlur={() => onFocus(false)}
           onChange={(e) => onDraft(e.target.value)}
-          placeholder={connected ? `Ask about ${layer}…` : 'Connect Claude Code to ask'}
+          placeholder={connected ? `Ask about ${layer}…` : offline ?? 'Connect Claude Code to ask'}
           aria-label="Message"
           maxLength={2000}
         />

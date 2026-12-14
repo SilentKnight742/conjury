@@ -31,6 +31,11 @@ TOOLS = {
     "post_message",
     "report_gap",
     "request_delete",
+    "propose_task",
+    "report_change",
+    "report_test_run",
+    "request_scope_change",
+    "report_handoff",
 }
 
 
@@ -91,10 +96,15 @@ def test_http_token_gate_and_command():
     client, _ = make_client()
     with client:
         sid, made = _space_and_token(client)
-        assert made["command"] == (
-            "claude mcp add --transport http conjury http://127.0.0.1:8000/mcp "
-            f'--header "Authorization: Bearer {made["token"]}"'
-        )
+        # The token is never in the command: it is pasted at a hidden prompt.
+        assert made["token"] not in made["command"]
+        # Works in zsh and bash; the prompt is typed once the servers connect.
+        assert made["command"].endswith("&& claude --permission-mode default")
+        # The command points Claude Code at the MCP address it shows.
+        assert made["url"] == "http://127.0.0.1:8000/mcp"
+        assert "export CONJURY_URL=http://127.0.0.1:8000 &&" in made["command"]
+        assert "read -rs CONJURY_TOKEN" in made["command"] and "read -rsp" not in made["command"]
+        assert made["start"] == "/mcp__conjury__map"
         assert client.post("/mcp", json=INIT, headers=MCP_HEADERS).status_code == 401
         bad = {**MCP_HEADERS, "Authorization": "Bearer cj_nope"}
         assert client.post("/mcp", json=INIT, headers=bad).status_code == 401
@@ -137,7 +147,13 @@ def test_presence(agent):
     # The test clock ticks a second per read; 60 s later it has gone quiet.
     for _ in range(61):
         agent.store._clock()
-    assert agent.connections.presence(agent.space.id) == {"connected": False}
+    gone = agent.connections.presence(agent.space.id)
+    assert gone["connected"] is False
+    # Gone quiet, it still says when it was last seen (the reconnect screen).
+    assert gone["last_seen"] == p["last_seen"]
+    described = agent.connections.describe(agent.conn.id)
+    assert described["last_seen"] == p["last_seen"] and described["connected"] is False
+    assert described["paused"] is False
 
 
 def test_host_gate():
@@ -181,3 +197,18 @@ def test_the_default_hosts_refuse_anything_else():
     client = TestClient(create_app(store=make_store(), settings=cfg))
     assert client.get("/api/health").status_code == 403  # Host: testserver
     assert client.get("/api/health", headers={"Host": "127.0.0.1:8000"}).json() == {"ok": True}
+
+
+def test_the_command_follows_the_public_url():
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from conftest import make_store, settings
+    from conjury.api import create_app
+
+    cfg = replace(settings(), public_url="http://127.0.0.1:8020")
+    with TestClient(create_app(store=make_store(), settings=cfg)) as client:
+        _, made = _space_and_token(client)
+    assert made["url"] == "http://127.0.0.1:8020/mcp"
+    assert "export CONJURY_URL=http://127.0.0.1:8020 &&" in made["command"]

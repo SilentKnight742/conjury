@@ -160,6 +160,11 @@ def test_objects_are_drawn_by_blocks(space):
     assert code(space, obj(area, s, {"type": "node", "id": area}, view="file")) == ("block.target")
     # Objects that aren't code say which widget made them.
     assert code(space, obj(area, s, {"type": "record", "id": other})) == "block.footer"
+    # ...and name a maker, not a source (run 1's footers said "self").
+    for source in ("self", "github:pallets/itsdangerous", "url:https://x.example"):
+        assert code(space, obj(area, s, {"type": "record", "id": other}, made_by=source)) == (
+            "made_by.format"
+        )
     space.apply(obj(area, s, {"type": "record", "id": other}, made_by="Overview · CODEOWNERS"))
     # A record without a block's required fields can't be drawn by it.
     bare = space.record(area, shape="code.guide", cells={"title": "Run the tests"})
@@ -350,3 +355,12 @@ def test_replay_rebuilds_kinds_sections_and_widgets(space):
     fresh = make_store()
     fresh.replay(space.store.all_events())
     assert fresh.dump() == space.store.dump()
+
+
+def test_a_map_object_draws_its_own_layer_only(space):
+    area, _, _ = kinded(space)
+    root = section(space, space.id, title="Areas")
+    # Run 1 placed a MAP per area: refused, a child is a node card.
+    target = {"type": "node", "id": area}
+    assert code(space, obj(space.id, root, target, view="map")) == "map.target"
+    space.apply(obj(space.id, root, {"type": "node", "id": space.id}, view="map"))

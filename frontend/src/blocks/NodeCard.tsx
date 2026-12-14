@@ -6,6 +6,7 @@ import { BadgePill } from './MapCards'
 
 export function NodeCard({ card, onEnter }: { card: CanvasNodeCard; onEnter: (id: number) => void }) {
   const contents = card.contents.join(', ')
+  const summary = card.summary?.value ? String(card.summary.value) : ''
   return (
     <div className={`cj-nodecard${card.signal === 'fail' ? ' has-signal' : ''}`} data-node={card.id}>
       <div className="cj-nodecard-head">
@@ -18,6 +19,11 @@ export function NodeCard({ card, onEnter }: { card: CanvasNodeCard; onEnter: (id
           <BadgePill key={i} b={b} />
         ))}
       </div>
+      {summary && (
+        <span className={`cj-nodecard-summary${card.badges.length ? ' is-one-line' : ''}`}>
+          <SafeText text={summary} />
+        </span>
+      )}
       <div className="cj-nodecard-foot">
         <span className="cj-nodecard-contents"><SafeText text={contents} /></span>
         <button type="button" className="cj-goin" onPointerDown={(e) => e.stopPropagation()} onClick={() => onEnter(card.id)}>

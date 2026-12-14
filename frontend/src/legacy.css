@@ -1358,3 +1358,104 @@ input[aria-disabled='true'] {
 .connections li .grow {
   display: block;
 }
+
+/* The reconnect screen: a built space's facts. */
+.space-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.space-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+}
+.space-facts dt {
+  color: var(--color-text-muted);
+}
+.space-facts dd {
+  margin: 0;
+}
+
+/* 03: the outline's layout preview. It stays in view while the outline
+   scrolls; each dashed card is a title over its contents, never one run. */
+.layout-preview {
+  position: sticky;
+  top: var(--space-9);
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+}
+.ghost-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  background: var(--color-card);
+  border: 1.5px dashed var(--color-section-edge);
+  border-radius: var(--r-card, 10px);
+}
+.ghost-card.is-root {
+  border-color: var(--color-ink);
+}
+.ghost-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.ghost-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+}
+.ghost-note {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--sig-blue);
+}
+
+/* The header at narrow widths (~960 px): the steps collapse to the current
+   one ("Outline · 3 of 4") and sit between the breadcrumb and the pill
+   instead of over them; the pill truncates, the date goes. */
+.steps-of {
+  display: none;
+}
+.agent-pill {
+  min-width: 0;
+  max-width: 420px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1180px) {
+  .topbar {
+    gap: var(--space-5);
+  }
+  .topbar-center {
+    position: static;
+    transform: none;
+    margin: 0 auto;
+    flex: none;
+  }
+  .steps .is-done,
+  .steps .is-next {
+    display: none;
+  }
+  .steps-of {
+    display: inline;
+  }
+  .topbar-right {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .topbar-right .date {
+    display: none;
+  }
+  .outline-screen {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .layout-preview {
+    position: static;
+    max-height: none;
+  }
+}

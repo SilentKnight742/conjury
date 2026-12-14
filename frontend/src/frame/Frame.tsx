@@ -16,23 +16,27 @@ import { text } from '../blocks/fields'
 import { blockFor } from '../blocks/registry'
 import { arrivalCamera, centreOn, clampPan, contains, fitCamera, visibleWorld, zBounds, zoomAt, type Camera, type Viewport } from '../canvas/camera'
 import { layout as computeLayout, layoutSection, snap, type Rect, type SectionLayout } from '../canvas/layout'
-import { DeleteRequests, RefusedToast } from '../canvas/Overlays'
+import { DeleteRequests, RefusedToasts } from '../canvas/Overlays'
 import { World } from '../canvas/World'
 import { LiveLine, InfoCard, type FollowState } from '../chat/LiveLine'
 import { Peek, type PeekItem } from '../chat/Peek'
 import { Switcher, ThreadColumn, Wing } from '../chat/Thread'
-import { wingsOf } from '../chat/wings'
+import { useThreadFocus } from '../chat/threadFocus'
+import { currentReply, wingsOf } from '../chat/wings'
 import { agentAt as whereIsAgent } from '../live/agent'
 import { useLive } from '../live/context'
 import { Pacer } from '../live/pacer'
 import { BUSY_MS } from '../live/pill'
 import { FullMap, type MapTab } from '../map/FullMap'
+import { MAP_OBJECT_CHROME, mapGraphWidth } from '../map/mapLayout'
 import { Minimap } from '../map/Minimap'
 import { Dock, Header, LeftRail, RightRail, type AgentState, type Attachable } from './Chrome'
 import { Flyout } from './Flyout'
 import { filtered } from './widgetList'
 import { HereFlyout, type HereTool } from './HereFlyout'
 import { isTypingTarget, keyAction } from './keys'
+import { useFollowSwap, useGoTo } from './navigation'
+import { summaryLine } from './summary'
 
 const HEADER_H = 56
 const RING_MS = 1800 + 240
@@ -48,20 +52,9 @@ function viewport(): Viewport {
 
 function agentState(status: SpaceStatus, working: boolean): AgentState {
   // "Disconnected mid-work" (S2Lost) needs a task to be mid-way: G3.5b.
+  if (status.agent.paused) return 'paused'
   if (!status.agent.connected) return 'none'
   return working ? 'working' : 'idle'
-}
-
-function summaryLine(c: LayerCanvas, repo: string | undefined, isRoot: boolean): string {
-  const lasting = c.sections.filter((s) => !s.temporary)
-  const objects = lasting.reduce((n, s) => n + s.objects.length, 0)
-  const map = lasting.some((s) => s.objects.some((o) => o.block === 'map'))
-  const sections = lasting.length - (map ? 1 : 0)
-  const name = isRoot && repo ? repo.replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '') : c.node.title
-  let line = `${name} · ${sections} ${sections === 1 ? 'section' : 'sections'}, ${objects} ${objects === 1 ? 'object' : 'objects'}`
-  if (map) line += ', and the MAP'
-  else if (c.nodes.length) line += `, ${c.nodes.length} ${c.nodes.length === 1 ? 'part' : 'parts'} to go into`
-  return line
 }
 
 /** An object's name, for chips and the @ list. */
@@ -94,7 +87,8 @@ export function Frame({ space, node, status }: { space: number; node: number; st
   const [filters, setFilters] = useState<Record<number, string | null>>({})
   const [overlaysOff, setOverlaysOff] = useState<Set<number>>(new Set())
   const [freshWidget, setFreshWidget] = useState<number | null>(null)
-  const [threadOpen, setThreadOpen] = useState(params.get('thread') === '1')
+  const thread = useThreadFocus(params.get('thread') === '1')
+  const { open: threadOpen, setOpen: setThreadOpen, selected: selectedMsg, select: setSelectedMsg } = thread
   const [switcher, setSwitcher] = useState(false)
   const [peek, setPeek] = useState<number | null>(() => (params.get('peek') ? Number(params.get('peek')) : null))
   const [hover, setHover] = useState<number | null>(null)
@@ -229,15 +223,24 @@ export function Frame({ space, node, status }: { space: number; node: number; st
     if (!canvas) return null
     const h = new Map<number, number>()
     for (const s of sections) for (const o of s.objects) h.set(o.id, heightOf(o))
+    // The section holding this layer's MAP is at least as wide as the map
+    // needs, so no area card is cut off (unless you sized it yourself).
+    const kids = layerQ.data?.children ?? []
+    const mapW = kids.length ? mapGraphWidth(kids.map((k) => k.id), layerQ.data?.edges ?? []) + MAP_OBJECT_CHROME : 0
+    const holdsMap = (s: CanvasSection) => s.objects.some((o) => o.block === 'map' && o.target?.id === node)
     return computeLayout({
       landing: landing ?? { w: 560, h: 480 },
-      sections: sections.map((s) => ({ ...s, objects: s.objects.map((o) => o.id) })),
+      sections: sections.map((s) => ({
+        ...s,
+        width: s.w === null && holdsMap(s) ? Math.max(s.width, Math.ceil(mapW / 10) * 10) : s.width,
+        objects: s.objects.map((o) => o.id),
+      })),
       nodes: nodeCards,
       heights: h,
       fallback: 90,
       gap,
     })
-  }, [canvas, sections, nodeCards, heightOf, landing, gap])
+  }, [canvas, sections, nodeCards, heightOf, landing, gap, layerQ.data, node])
   const zRange = useMemo<[number, number]>(() => (lay ? zBounds(lay.bounds, vp) : [0.1, 1.6]), [lay, vp])
 
   // Where you arrive: the landing card (or ?cam=far / mid for a fixed view),
@@ -304,15 +307,8 @@ export function Frame({ space, node, status }: { space: number; node: number; st
     [lay],
   )
 
-  const goTo = useCallback(
-    (id: number, keep: Record<string, string> = {}) => {
-      void api.enter(id).catch(() => undefined)
-      setSelected(new Set())
-      const q = new URLSearchParams(keep).toString()
-      navigate((id === space ? `/spaces/${space}` : `/spaces/${space}/at/${id}`) + (q ? `?${q}` : ''))
-    },
-    [navigate, space],
-  )
+  const clearSelected = useCallback(() => setSelected(new Set()), [])
+  const goTo = useGoTo(space, clearSelected)
   const trail = useMemo(() => layerQ.data?.trail ?? [], [layerQ.data])
   const up = useCallback(() => {
     if (trail.length > 1) goTo(trail[trail.length - 2].id)
@@ -344,21 +340,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
   }, [follow, agentObj, objectRect, flyTo])
   // Following to another canvas: a 3 s countdown, then the swap.
   const away = follow === 'on' && agent && agent.canvas !== null && agent.canvas !== node ? agent.canvas : null
-  useEffect(() => {
-    if (away === null) return
-    const started = Date.now()
-    const t = window.setInterval(() => {
-      const left = COUNTDOWN_S - Math.floor((Date.now() - started) / 1000)
-      if (left <= 0) {
-        window.clearInterval(t)
-        goTo(away, { follow: '1' })
-      } else setCountdown(left)
-    }, 250)
-    return () => {
-      window.clearInterval(t)
-      setCountdown(null)
-    }
-  }, [away, goTo])
+  useFollowSwap(away, goTo, COUNTDOWN_S, setCountdown)
   const shownCountdown = away === null ? null : (countdown ?? COUNTDOWN_S)
 
   const input = useCallback(() => {
@@ -423,6 +405,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
   const send = async (t: string, refs: number[]) => {
     await api.sendRefs(node, t, refs)
     setAttached([])
+    thread.sent()
     void qc.invalidateQueries({ queryKey: ['thread', space] })
   }
 
@@ -433,7 +416,8 @@ export function Frame({ space, node, status }: { space: number; node: number; st
 
   // ---------- the thread: wings and the peek ----------
   const messages = useMemo(() => threadQ.data?.messages ?? [], [threadQ.data])
-  const wings = useMemo(() => wingsOf(messages), [messages])
+  const current = useMemo(() => currentReply(messages, selectedMsg), [messages, selectedMsg])
+  const wings = useMemo(() => wingsOf(current), [current])
   const allRefs = useMemo(() => [...wings.left, ...wings.right], [wings])
   const peeked = peek !== null ? (allRefs.find((r) => r.n === peek) ?? null) : null
   const peekSide: 'left' | 'right' | null = peeked ? (wings.left.includes(peeked) ? 'left' : 'right') : null
@@ -479,6 +463,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
         agent={agentState(status, !!agent)}
         onTrail={(id) => goTo(id)}
         onUp={up}
+        connectTo={`/spaces/${space}/connect`}
       />
       <main className="cj-stage">
         {canvas && lay && (
@@ -642,7 +627,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
             {!peeked && (
               <>
                 <Wing side="left" refs={wings.left} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('left')} onHover={setHover} onPeek={(n) => (setPeekStack([]), setPeek(n))} />
-                <Wing side="right" refs={wings.right} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('right')} onHover={setHover} onPeek={(n) => (setPeekStack([]), setPeek(n))} />
+                <Wing side="right" refs={wings.right} more={wings.more} here={node} hover={hover} peek={peek} ctx={ctx} from={fromOf} slot={slotOf('right')} onHover={setHover} onPeek={(n) => (setPeekStack([]), setPeek(n))} />
               </>
             )}
             {peeked && peekItem && (
@@ -679,9 +664,16 @@ export function Frame({ space, node, status }: { space: number; node: number; st
         <div className={`cj-chatunit${peeked ? ` is-docked is-${peekSide === 'left' ? 'right' : 'left'}` : ''}`}>
           {threadOpen && (
             <ThreadColumn
+              space={space}
               messages={messages}
               hover={hover}
               onHover={setHover}
+              current={current?.id ?? null}
+              onSelect={(id) => {
+                setPeek(null)
+                setPeekStack([])
+                setSelectedMsg(id)
+              }}
               onOpenWidget={(id) => {
                 setThreadOpen(false)
                 setOpen({ kind: 'widget', id })
@@ -689,7 +681,15 @@ export function Frame({ space, node, status }: { space: number; node: number; st
               onChangeWidget={(title) => setDraft(`Change the ${title} widget: `)}
             />
           )}
-          {!threadOpen && !connected && canvas && <InfoCard title="No agent connected" text="everything still reads; asking is off until Claude Code is connected" />}
+          {!threadOpen && !connected && canvas && status.agent.paused && (
+            <InfoCard
+              title="Claude Code paused"
+              text={`no activity for about ten minutes; run ${status.agent.resume ?? '/mcp__conjury__map'} in Claude Code to resume`}
+              to={`/spaces/${space}/connect`}
+              action="Reconnect"
+            />
+          )}
+          {!threadOpen && !connected && canvas && !status.agent.paused && <InfoCard title="No agent connected" text="everything still reads; asking is off until Claude Code is connected" to={`/spaces/${space}/connect`} />}
           {!threadOpen && connected && agent && (
             <LiveLine
               doing={agent.doing}
@@ -708,6 +708,7 @@ export function Frame({ space, node, status }: { space: number; node: number; st
           <Dock
             layer={canvas?.node.title ?? ''}
             connected={connected}
+            offline={status.agent.paused ? `Paused · run ${status.agent.resume ?? '/mcp__conjury__map'} to resume` : undefined}
             docked={null}
             attached={attachedChips}
             candidates={allObjects.map((o) => ({ id: o.id, name: nameOf(o) }))}
@@ -735,10 +736,8 @@ export function Frame({ space, node, status }: { space: number; node: number; st
         </div>
         <div className="cj-overlays">
           <DeleteRequests space={space} />
-          <div className="toasts">
-            <RefusedToast space={space} connected={connected} />
-          </div>
         </div>
+        <RefusedToasts space={space} connected={connected} />
         {mapTab && canvas && lay && (
           <FullMap
             here={node}

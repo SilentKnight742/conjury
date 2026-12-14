@@ -4,15 +4,16 @@
  */
 import { useState } from 'react'
 import type { Badge, LayerCard, LayerEdge } from '../api/types'
-import { mapLayout } from '../map/mapLayout'
+import { MAP_CARD_H, MAP_CARD_W, MAP_COL_GAP, MAP_ROW_GAP, mapLayout } from '../map/mapLayout'
 import { SafeText } from '../ui/SafeText'
 import { countLine } from './fields'
 
 const SEV_TONE: Record<string, string> = { act_now: 'fail', needs_you: 'needs', watch: 'watch', changed: 'changed' }
-const CARD_W = 220
-const CARD_H = 112
-const COL_GAP = 120
-const ROW_GAP = 48
+const CARD_W = MAP_CARD_W
+const CARD_H = MAP_CARD_H
+const COL_GAP = MAP_COL_GAP
+const ROW_GAP = MAP_ROW_GAP
+const MIN_SCALE = 0.75
 
 export function BadgePill({ b }: { b: Badge }) {
   const tone = SEV_TONE[b.tone] ?? (b.tone === 'asked' ? 'asked' : 'changed')
@@ -46,13 +47,31 @@ export function MapCard({ card, onOpen, current }: { card: LayerCard; onOpen?: (
       {card.badges.slice(0, 2).map((b, i) => (
         <BadgePill key={i} b={b} />
       ))}
+      {card.summary?.value ? (
+        <span className={`cj-nodecard-summary${card.badges.length ? ' is-one-line' : ''}`}>
+          <SafeText text={String(card.summary.value)} />
+        </span>
+      ) : null}
       {inside && <span className="cj-mapcard-inside"><SafeText text={inside} /></span>}
     </button>
   )
 }
 
 /** Cards laid out automatically, with labelled connections between them. */
-export function MapGraph({ cards, edges, onOpen, current }: { cards: LayerCard[]; edges: LayerEdge[]; onOpen?: (id: number) => void; current?: number }) {
+export function MapGraph({
+  cards,
+  edges,
+  onOpen,
+  current,
+  maxWidth,
+}: {
+  cards: LayerCard[]
+  edges: LayerEdge[]
+  onOpen?: (id: number) => void
+  current?: number
+  /** Scale down (never up) to fit this width: the MAP object on a canvas. */
+  maxWidth?: number
+}) {
   const [hover, setHover] = useState<number | null>(null)
   const { pos, cols, rows } = mapLayout(cards.map((c) => c.id), edges)
   const at = (id: number) => {
@@ -61,8 +80,12 @@ export function MapGraph({ cards, edges, onOpen, current }: { cards: LayerCard[]
   }
   const w = cols * CARD_W + (cols - 1) * COL_GAP
   const h = rows * CARD_H + Math.max(0, rows - 1) * ROW_GAP
+  // Down to MIN_SCALE so cards stay readable; past that the MAP scrolls
+  // sideways inside its object rather than cutting a card off.
+  const scale = maxWidth && maxWidth > 0 && w > maxWidth ? Math.max(MIN_SCALE, maxWidth / w) : 1
   return (
-    <div className="cj-mapgraph" style={{ width: w, height: h }}>
+    <div className="cj-mapfit" style={{ width: w * scale, height: h * scale }}>
+    <div className="cj-mapgraph" style={{ width: w, height: h, transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: '0 0' }}>
       <svg className="cj-mapedges" width={w} height={h} aria-hidden="true">
         {edges
           .filter((e) => pos.has(e.from) && pos.has(e.to))
@@ -102,6 +125,7 @@ export function MapGraph({ cards, edges, onOpen, current }: { cards: LayerCard[]
           </div>
         )
       })}
+    </div>
     </div>
   )
 }

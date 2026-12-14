@@ -10,16 +10,19 @@ import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { describeError } from '../api/errors'
 import type { NewConnection, Outline, OutlineItem, Question, SpaceStatus } from '../api/types'
-import { fromLine } from '../lib/format'
+import { canonicalRepo, connectHint, connectionState, fromLine, seenAgo } from '../lib/format'
 import { Check, CloseIcon, LockIcon } from '../ui/bits'
 import { SafeText } from '../ui/SafeText'
 
-function Copyable({ label, text }: { label: string; text: string }) {
+function Copyable({ label, text, masked = false }: { label: string; text: string; masked?: boolean }) {
   const [copied, setCopied] = useState(false)
+  // A secret stays masked on screen (screenshots, screen shares); Copy still
+  // copies it whole.
+  const shown = masked ? `${'•'.repeat(12)}${text.slice(-4)}` : text
   return (
     <div className="copy-row">
       <code className="copy-field" aria-label={label}>
-        {text}
+        {shown}
       </code>
       <button
         type="button"
@@ -59,28 +62,29 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
       void qc.invalidateQueries({ queryKey: ['status', space] })
     },
   })
-  const connected = status.agent.connected
   return (
     <section className="panel connect-card" aria-label="Connect an agent">
-      <h2>Connect an agent</h2>
+      <h2>{status.outline.approved ? 'Reconnect Claude Code' : 'Connect an agent'}</h2>
       <p className="muted">Conjury does no thinking of its own. Your agent reads, proposes and writes; Conjury checks every write.</p>
       {made ? (
         <>
           <h3><span className="step-n">1</span> This space's MCP address</h3>
           <Copyable label="MCP address" text={made.url} />
-          <h3><span className="step-n">2</span> Add it to Claude Code</h3>
+          <h3><span className="step-n">2</span> Copy the token</h3>
+          <Copyable label="Token" text={made.token} masked />
+          <h3><span className="step-n">3</span> Start Claude Code, from the Conjury folder</h3>
           <Copyable label="Claude Code command" text={made.command} />
           <p className="hint">
-            Shown once. Claude Code keeps this token in plain text in its config; remove the connection here when you are done
-            and the token stops working.
+            Shown once. Paste the token when the command asks: it stays in that shell, never in a file. Export GITHUB_TOKEN
+            first (a read-only token; docs/run.md). Remove the connection here when you are done and the token stops working.
           </p>
+          <h3><span className="step-n">4</span> When /mcp shows conjury and github connected, type</h3>
+          <Copyable label="Start mapping" text={made.start} />
         </>
       ) : (
         <div className="no-token">
           <p className="muted">
-            {status.connections
-              ? 'This space has a connection. Its token was shown once, when it was made; Claude Code still has it.'
-              : 'Make a connection for this space: you get an address and a command for Claude Code.'}
+            {connectHint(status)}
           </p>
           <button type="button" className="btn btn-primary" onClick={() => connect.mutate()} disabled={connect.isPending}>
             {status.connections ? 'New connection' : 'Create a connection'}
@@ -88,26 +92,50 @@ export function ConnectCard({ space, status, fresh }: { space: number; status: S
           {connect.error && <p className="error-line" role="alert">{describeError(connect.error)}</p>}
         </div>
       )}
-      <h3><span className="step-n">{made ? 3 : '·'}</span> Status</h3>
-      {connected ? (
-        <div className="status-bar is-connected" role="status">
-          <span className="dot" aria-hidden="true" /> Claude Code connected · session {String(status.agent.connection ?? '').padStart(4, '0')}
-        </div>
-      ) : (
-        <div className="status-bar is-waiting" role="status">
-          <span className="ring-pulse" aria-hidden="true" /> Nothing has connected yet. Run the command, then start Claude Code.
-        </div>
-      )}
+      <h3><span className="step-n">{made ? 5 : '·'}</span> Status</h3>
+      <StatusBar status={status} />
       <Connections space={space} />
       <MayDo />
     </section>
   )
 }
 
+/** The status line under the connect steps: the real presence. */
+function StatusBar({ status }: { status: SpaceStatus }) {
+  const a = status.agent
+  if (a.connected)
+    return (
+      <div className="status-bar is-connected" role="status">
+        <span className="dot" aria-hidden="true" /> Claude Code connected · session {String(a.connection ?? '').padStart(4, '0')}
+      </div>
+    )
+  if (a.paused)
+    return (
+      <div className="status-bar is-waiting" role="status">
+        <span className="ring-pulse" aria-hidden="true" /> Claude Code paused{a.last_seen ? `, last seen ${seenAgo(a.last_seen, status.now)}` : ''}. Type{' '}
+        {a.resume ?? '/mcp__conjury__map'} in its terminal to resume.
+      </div>
+    )
+  if (a.last_seen)
+    return (
+      <div className="status-bar is-waiting" role="status">
+        <span className="ring-pulse" aria-hidden="true" /> Session ended, last seen {seenAgo(a.last_seen, status.now)}. Start Claude Code again with a
+        connection's token, then type /mcp__conjury__map.
+      </div>
+    )
+  return (
+    <div className="status-bar is-waiting" role="status">
+      <span className="ring-pulse" aria-hidden="true" /> Nothing has connected yet. Run the command, then type the start command in Claude Code.
+    </div>
+  )
+}
+
 /** Undesigned: this space's connections, each removable (its token stops working). */
 function Connections({ space }: { space: number }) {
   const qc = useQueryClient()
-  const list = useQuery({ queryKey: ['connections', space], queryFn: () => api.connections(space) })
+  // Presence changes without events (a session waiting, then gone quiet):
+  // refetch on a timer as well as on every event.
+  const list = useQuery({ queryKey: ['connections', space], queryFn: () => api.connections(space), refetchInterval: 15_000 })
   const remove = useMutation({
     mutationFn: api.disconnect,
     onSettled: () => qc.invalidateQueries({ predicate: (q) => q.queryKey[1] === space }),
@@ -123,7 +151,7 @@ function Connections({ space }: { space: number }) {
             <span className={`dot${c.connected ? '' : ' is-off'}`} aria-hidden="true" />
             <span className="grow">
               {c.label} · <span className="mono">{c.actor}</span> ·{' '}
-              <span className="muted">{c.connected ? 'connected' : c.last_seen ? 'not seen lately' : 'never connected'}</span>
+              <span className="muted">{connectionState(c)}</span>
             </span>
             <button type="button" className="btn" onClick={() => remove.mutate(c.id)} disabled={remove.isPending}>
               Remove
@@ -170,15 +198,58 @@ export function BriefCard({ status }: { status: SpaceStatus }) {
   )
 }
 
+/** Reconnecting to a built space: what is there, and that nothing is rebuilt. */
+export function SpaceSummaryCard({ status }: { status: SpaceStatus }) {
+  const repo = status.brief.repo?.replace(/^https?:\/\/(github\.com\/)?/, '')
+  const a = status.agent
+  const seen = a.connected ? 'connected now' : a.last_seen ? seenAgo(a.last_seen, status.now) : 'never'
+  return (
+    <section className="panel brief-card" aria-label="This space">
+      <h1>Reconnect Claude Code</h1>
+      <p className="muted">It picks up where it left off; nothing is rebuilt.</p>
+      <h3>Your brief</h3>
+      <blockquote className="brief-text">
+        <SafeText text={status.brief.text} />
+      </blockquote>
+      {repo && (
+        <>
+          <h3>Repository</h3>
+          <div className="repo-field mono">
+            {repo}
+            <span className="tag">public · read-only</span>
+          </div>
+        </>
+      )}
+      <h3>The space</h3>
+      <dl className="space-facts">
+        <div>
+          <dt>Nodes</dt>
+          <dd>{status.outline.built} built of {status.outline.nodes} approved</dd>
+        </div>
+        <div>
+          <dt>Records</dt>
+          <dd>{status.counts.records}</dd>
+        </div>
+        <div>
+          <dt>Agent last seen</dt>
+          <dd>{seen}</dd>
+        </div>
+      </dl>
+    </section>
+  )
+}
+
 /** 01 before the space exists: write the brief, then create the space. */
 export function NewBriefForm() {
   const navigate = useNavigate()
   const [brief, setBrief] = useState('')
   const [repo, setRepo] = useState('')
+  const repoUrl = repo.trim() ? canonicalRepo(repo) : null
+  const repoBad = !!repo.trim() && repoUrl === null
   const create = useMutation({
     mutationFn: async () => {
-      const url = repo.trim() ? (repo.trim().startsWith('http') ? repo.trim() : `https://${repo.trim()}`) : null
-      const name = url ? url.replace(/\/$/, '').split('/').pop()! : 'My space'
+      const url = repo.trim() ? canonicalRepo(repo) : null
+      const name = url ? url.split('/').pop()! : 'My space'
       const made = await api.createSpace(name, brief.trim(), url)
       const conn = await api.connect(made.space.id)
       return { space: made.space.id, conn }
@@ -199,15 +270,24 @@ export function NewBriefForm() {
       </p>
       <label className="field">
         <span>Repository</span>
-        <input type="text" className="mono" placeholder="github.com/owner/repo" value={repo} onChange={(e) => setRepo(e.target.value)} />
+        <input type="text" className="mono" placeholder="owner/repo" value={repo} onChange={(e) => setRepo(e.target.value)} />
       </label>
-      <p className="hint">Conjury only reads it. Comments, pushes and PRs are yours to make.</p>
+      {repoBad ? (
+        <p className="error-line" role="alert">
+          Not a GitHub repository. Use owner/name, github.com/owner/name or its URL.
+        </p>
+      ) : (
+        <p className="hint">
+          {repoUrl ? <span className="mono">{repoUrl.replace('https://', '')}</span> : 'owner/name or a GitHub URL'} · Conjury only reads it.
+          Comments, pushes and PRs are yours to make.
+        </p>
+      )}
       <div className="brief-foot">
         <button
           type="button"
           className="btn btn-primary btn-lg"
-          aria-disabled={!brief.trim() || create.isPending}
-          onClick={() => brief.trim() && !create.isPending && create.mutate()}
+          aria-disabled={!brief.trim() || repoBad || create.isPending}
+          onClick={() => brief.trim() && !repoBad && !create.isPending && create.mutate()}
         >
           Create the space
         </button>
@@ -448,7 +528,7 @@ export function OutlineReview({ space, outline, status, questions }: { space: nu
           {outline.items.map((item) => (
             <div key={item.id} className={`ghost-card static${removed.has(item.id) ? ' is-removed' : ''}${item.root ? ' is-root' : ''}`}>
               <span className="ghost-title">{item.title}</span>
-              <span className="ghost-sub">{item.deferred ? 'After you pick one' : item.contents}</span>
+              <span className="ghost-sub">{item.deferred ? 'After you pick one' : (item.contents ?? item.reason)}</span>
               {notes[item.id]?.trim() && !removed.has(item.id) && <span className="ghost-note">✎ note added</span>}
             </div>
           ))}

@@ -33,3 +33,9 @@ docs/demo/frames/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# run logs (server output from real runs)
+*.log
+
+# run recordings (kept locally as backups; the GIF is committed)
+*.webm

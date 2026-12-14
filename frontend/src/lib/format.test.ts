@@ -58,3 +58,20 @@ describe('format', () => {
     expect([gap.gap, gap.target]).toEqual([true, 'diff view'])
   })
 })
+
+describe('canonicalRepo', () => {
+  it('accepts owner/name, github.com and URLs inside the repo', async () => {
+    const { canonicalRepo } = await import('./format')
+    for (const given of [
+      'pallets/itsdangerous',
+      'github.com/pallets/itsdangerous',
+      'https://github.com/pallets/itsdangerous',
+      'http://www.github.com/pallets/itsdangerous/',
+      'https://github.com/pallets/itsdangerous.git',
+      'https://github.com/pallets/itsdangerous/tree/main/src',
+    ])
+      expect(canonicalRepo(given)).toBe('https://github.com/pallets/itsdangerous')
+    for (const bad of ['itsdangerous', 'pallets/its/dangerous', 'https://gitlab.com/a/b', 'ftp://github.com/a/b'])
+      expect(canonicalRepo(bad)).toBeNull()
+  })
+})

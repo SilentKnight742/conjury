@@ -1,5 +1,5 @@
 /** Small formatting helpers shared by the screens. */
-import type { Cell, Count, EventRow, FieldMap, Mark, RecordView, Rollup, Severity, Signal } from '../api/types'
+import type { Cell, Connection, SpaceStatus, Count, EventRow, FieldMap, Mark, RecordView, Rollup, Severity, Signal } from '../api/types'
 
 export const SEVERITY_ORDER: Severity[] = ['act_now', 'needs_you', 'watch', 'changed']
 export const SEVERITY_WORD: Record<Severity, string> = {
@@ -32,6 +32,57 @@ const pad = (n: number) => String(n).padStart(2, '0')
 export function clock(ms: number, seconds = false): string {
   const d = new Date(ms)
   return `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ''}`
+}
+
+/** A day as a date: "14 Jun 2025" (widgets show dates, not "546 d ago"). */
+export function shortDate(ms: number): string {
+  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** "12 s ago", "5 min ago", "3 h ago"; older: "14 Jun 2025, 14:02". */
+export function seenAgo(ms: number, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000))
+  if (s < 60) return `${s} s ago`
+  if (s < 3600) return `${Math.round(s / 60)} min ago`
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`
+  return `${new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${clock(ms)}`
+}
+
+/** A GitHub repo as https://github.com/owner/name (the backend's canonical
+ * form), from owner/name, github.com/owner/name or a URL inside the repo;
+ * null when it is not one. */
+export function canonicalRepo(given: string): string | null {
+  const s = given.trim().replace(/\/+$/, '')
+  const host = /^(?:https?:\/\/)?(?:www\.)?github\.com\//i
+  const rest = host.test(s) ? s.replace(host, '') : s.includes('://') || s.split('/').length !== 2 ? null : s
+  if (rest === null) return null
+  const m = /^([A-Za-z0-9_.-]{1,100})\/([A-Za-z0-9_.-]{1,100})(?:\/.*)?$/.exec(rest)
+  if (!m) return null
+  const name = m[2].replace(/\.git$/, '')
+  if (!name || m[1].startsWith('.') || name.startsWith('.')) return null
+  return `https://github.com/${m[1]}/${name}`
+}
+
+/** The connect card's line above "New connection", from the real state:
+ * a token is shown once, so only a live session is sure to still have it. */
+export function connectHint(s: Pick<SpaceStatus, 'agent' | 'connections'>): string {
+  const a = s.agent
+  if (!s.connections) return 'Make a connection for this space: you get an address and a command for Claude Code.'
+  if (a.connected)
+    return `Claude Code is connected now (session ${String(a.connection ?? '').padStart(4, '0')}); nothing to do here. Make a new connection only for a second session.`
+  if (a.paused)
+    return `Claude Code paused but is still running: type ${a.resume ?? '/mcp__conjury__map'} in its terminal. If you closed that terminal, make a new connection.`
+  if (a.last_seen)
+    return 'The last session ended. Its token still works if you kept it (it was shown only once); otherwise make a new connection.'
+  return "This space has a connection nothing has used yet. If you don't have its token (it was shown only once), make a new connection."
+}
+
+/** A connection's state, for the connections list. */
+export function connectionState(c: Pick<Connection, 'connected' | 'paused' | 'last_seen'>, now = Date.now()): string {
+  if (c.connected) return `connected · seen ${seenAgo(c.last_seen ?? now, now)}`
+  if (c.paused) return `paused · last seen ${seenAgo(c.last_seen ?? now, now)}`
+  if (c.last_seen) return `ended · last seen ${seenAgo(c.last_seen, now)}`
+  return 'never connected'
 }
 
 export function today(ms = Date.now()): string {

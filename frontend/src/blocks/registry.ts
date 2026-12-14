@@ -7,6 +7,7 @@ import {
   CodeFileBlock,
   CommandBlock,
   CommitBlock,
+  DiffBlock,
   ExcerptBlock,
   ExplanationBlock,
   FileBlock,
@@ -18,6 +19,7 @@ import {
   NotPossible,
   PersonBlock,
   StepBlock,
+  TestRunBlock,
   TrackerBlock,
   type BlockProps,
 } from './blocks'
@@ -49,12 +51,16 @@ export const BLOCKS: Record<string, BlockSpec> = {
   person: { render: PersonBlock, estimate: () => 88 },
   excerpt: { render: ExcerptBlock, estimate: () => 104 },
   commit: { render: CommitBlock, estimate: () => 70 },
+  // 18 px per line + 46 (blocks.md), at most 12 lines, plus the reason and footer.
+  diff: { render: DiffBlock, estimate: (o) => 18 * Math.min(12, lines(o, 'diff')) + 96 },
+  // 26 px per row + head and footer.
+  test_run: { render: TestRunBlock, estimate: (o) => 26 * Math.min(8, rows(o.fields, 'rows').length) + 80 },
   map: { render: MapBlock, estimate: () => 700, frame: 'none' },
   fog: { render: FogBlock, estimate: (o) => Number(val(o.fields, 'height') ?? 64), frame: 'none' },
 }
 
-/** Blocks the design has that come with tasks (G3.5b) or connectors (later). */
-export const LATER_BLOCKS = ['diff', 'test_run', 'decision', 'task_record', 'message']
+/** Blocks the design has that come later: task records, decisions, connectors. */
+export const LATER_BLOCKS = ['decision', 'task_record', 'message']
 
 export function blockFor(key: string): BlockSpec {
   return BLOCKS[key] ?? { render: NotPossible, estimate: () => 90 }

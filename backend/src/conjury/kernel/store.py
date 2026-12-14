@@ -50,6 +50,13 @@ from .model import (
     Slot,
     check_value,
 )
+from .sources import (
+    NOT_SOURCE_HINT,
+    NOT_SOURCES,
+    normalise_source,
+    normalise_value,
+    not_a_maker,
+)
 
 REFUSAL_MAX = 300
 PAGE_MAX = 200
@@ -298,6 +305,8 @@ class CreateSpace(BaseModel):
     model_config = ConfigDict(extra="forbid")
     op: Literal["create_space"]
     title: O.Title
+    # The root's node kind (a mod's, e.g. code.repo); core.node by default.
+    kind: str | None = None
 
 
 class Grant(BaseModel):
@@ -345,10 +354,12 @@ _OP_MODELS: dict[str, type[BaseModel]] = {
 # What an agent may not do itself, whatever its grants.
 AGENT_DELETES = ("delete_node", "delete_record", "unlink")
 SOURCED = ("create_record", "set_cell", "link")
-# `self`: the agent's own words. Otherwise where an outside value came from.
+# `self`: the agent's own words. Otherwise where an outside value came from;
+# `local:clone#task12`: the person's local clone, as a task session reported it.
 SOURCE_PATTERN = re.compile(
     r"^(self"
     r"|github:[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}(#[0-9]{1,9}|/[^\s]{1,250})?"
+    r"|local:clone#task[0-9]{1,9}"
     r"|url:https?://[^\s]{1,250})$"
 )
 
@@ -617,8 +628,16 @@ class Store:
 
     # ---------- the write path ----------
 
-    def create_space(self, actor: str, title: str, brief: str, repo: str | None = None) -> dict:
-        """A new space: the root node, the owner's grant and the brief, as one event."""
+    def create_space(
+        self,
+        actor: str,
+        title: str,
+        brief: str,
+        repo: str | None = None,
+        kind: str | None = None,
+    ) -> dict:
+        """A new space: the root node (of `kind`, a root kind), the owner's
+        grant and the brief, as one event."""
         cells: dict[str, Any] = {"text": brief}
         if repo:
             cells["repo"] = repo
@@ -629,7 +648,7 @@ class Store:
             except InvalidValue as e:
                 raise BadInput(str(e)) from None
         operations = [
-            CreateSpace(op="create_space", title=title),
+            CreateSpace(op="create_space", title=title, kind=kind),
             Grant(op="grant", actor=actor, ability="own", node="$space"),
             O.CreateRecord(op="create_record", node="$space", shape="core.brief", cells=cells),
         ]
@@ -751,10 +770,14 @@ class Store:
                 raise _Refuse(
                     "source.required", "an agent write needs a source ('self' or outside)"
                 )
+            if op.source.strip().lower() in NOT_SOURCES:
+                raise _Refuse("source.format", f"'{op.source}' {NOT_SOURCE_HINT}")
+            op.source = normalise_source(op.source)
             if not SOURCE_PATTERN.match(op.source):
                 raise _Refuse(
                     "source.format",
-                    "source must be 'self', 'github:owner/repo[#n|/path]' or 'url:https://...'",
+                    "source must be 'self', 'github:owner/repo[#n|/path]' or "
+                    "'url:https://...', e.g. 'github:o/r/blob/main/x.py'",
                 )
 
     def _do(self, run: _Run, op: BaseModel):
@@ -858,6 +881,8 @@ class Store:
     # ---------- operation handlers ----------
 
     def _op_create_space(self, run: _Run, op: CreateSpace):
+        kind = self._kind(op.kind or CORE_NODE.key)
+        self._check_nesting(kind, None)
         node_id = self._insert(
             run,
             "nodes",
@@ -865,6 +890,7 @@ class Store:
                 "space_id": 0,
                 "parent_id": None,
                 "title": op.title,
+                "kind": kind.key,
                 "created_event": run.event_id,
                 "created_at": run.now,
             },
@@ -1131,7 +1157,10 @@ class Store:
         values = {}
         for slot in shape.slots:
             try:
-                values[slot.name] = check_value(slot, op.cells.get(slot.name))
+                raw = op.cells.get(slot.name)
+                if is_agent(run.actor):
+                    raw = normalise_value(slot, raw)
+                values[slot.name] = check_value(slot, raw)
             except InvalidValue as e:
                 raise _Refuse(e.code, str(e)) from None
         tainted, mark, derived = self._taint(run, op.source, op.derived_from)
@@ -1192,7 +1221,8 @@ class Store:
         if slot is None:
             raise _Refuse("cell.unknown", f"{shape.key} has no slot {op.slot}")
         try:
-            value = check_value(slot, op.value)
+            raw = normalise_value(slot, op.value) if is_agent(run.actor) else op.value
+            value = check_value(slot, raw)
         except InvalidValue as e:
             raise _Refuse(e.code, str(e)) from None
         tainted, mark, derived = self._taint(run, op.source, op.derived_from)
@@ -1510,9 +1540,22 @@ class Store:
                 "and split by the natural key (area, label, kind)",
             )
         view = self._block_for(run, tt, tid, op.view)
+        if view == "map" and (tt != "node" or tid != canvas["id"]):
+            # Run 1 placed a MAP per area: each drew an empty "0 areas of X".
+            raise _Refuse(
+                "map.target",
+                "a MAP object draws the layer it sits on (its own canvas node); for a "
+                "child, place its node card (place_node_card)",
+            )
         block = self.blocks.get(view or "")
         if block and block["footer"] and op.made_by is None:
             raise _Refuse("block.footer", f"a {view} object says which widget made it (made_by)")
+        if op.made_by is not None and not_a_maker(op.made_by):
+            raise _Refuse(
+                "made_by.format",
+                f"made_by '{op.made_by}' is a source, not a maker: say which widget made the "
+                "object and from what, e.g. 'Explainer · signer.py' or 'Issues widget · open'",
+            )
         placement_id = self._insert(
             run,
             "placements",

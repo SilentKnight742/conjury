@@ -23,6 +23,7 @@ import type {
   RecordView,
   Shape,
   SpaceStatus,
+  TaskSession,
 } from './types'
 
 export { ApiError }
@@ -90,6 +91,12 @@ export function makeClient(fetchImpl: Fetch = (...a) => fetch(...a), base = '') 
     gaps: (space: number) => get<Gap[]>(`/api/spaces/${space}/gaps`),
     deleteRequests: (space: number) => get<DeleteRequest[]>(`/api/spaces/${space}/delete-requests`),
     confirmDelete: (id: number) => post(`/api/delete-requests/${id}/confirm`),
+    // working on code (tasks)
+    approveTask: (id: number) => post(`/api/tasks/${id}/approve`),
+    declineTask: (id: number) => post(`/api/tasks/${id}/decline`),
+    startTaskSession: (id: number) => post<TaskSession>(`/api/tasks/${id}/session`),
+    approveScope: (id: number) => post(`/api/scope-requests/${id}/approve`),
+    declineScope: (id: number) => post(`/api/scope-requests/${id}/decline`),
     declineDelete: (id: number) => post(`/api/delete-requests/${id}/decline`),
     record: (id: number) => get<RecordView>(`/api/records/${id}`),
     history: (id: number) =>

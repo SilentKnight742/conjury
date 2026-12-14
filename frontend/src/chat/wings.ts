@@ -1,14 +1,28 @@
 import type { ThreadMessage, ThreadRef } from '../api/types'
 
-export const WING_LATEST = 4
+/** At most this many wing cards at a time (three a side). */
+export const WING_MAX = 6
 
-/** Wing cards: the thread's refs, alternating left and right, latest last. */
-export function wingsOf(messages: ThreadMessage[]): { left: ThreadRef[]; right: ThreadRef[] } {
-  const refs = messages.flatMap((m) => m.refs)
+/** The message whose citations the wings show: the one you selected, or
+ * else the latest reply. Actions (the agent's log lines) cite nothing. */
+export function currentReply(messages: ThreadMessage[], selected: number | null): ThreadMessage | null {
+  if (selected !== null) {
+    const m = messages.find((x) => x.id === selected)
+    if (m) return m
+  }
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].kind === 'reply') return messages[i]
+  return null
+}
+
+/** Wing cards: what one message cites, in citation order, alternating right
+ * and left; none when it cites nothing; at most WING_MAX, the rest counted. */
+export function wingsOf(message: ThreadMessage | null): { left: ThreadRef[]; right: ThreadRef[]; more: number } {
   const seen = new Set<number>()
-  const unique = refs.filter((r) => (seen.has(r.object.id) ? false : (seen.add(r.object.id), true)))
+  const unique = (message?.refs ?? []).filter((r) => (seen.has(r.object.id) ? false : (seen.add(r.object.id), true)))
+  const shown = unique.slice(0, WING_MAX)
   return {
-    left: unique.filter((_, i) => i % 2 === 1),
-    right: unique.filter((_, i) => i % 2 === 0),
+    left: shown.filter((_, i) => i % 2 === 1),
+    right: shown.filter((_, i) => i % 2 === 0),
+    more: unique.length - shown.length,
   }
 }

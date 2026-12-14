@@ -8,7 +8,9 @@
  *   objects, masonry columns (each object goes to the shortest column).
  * - Sections without `after` start columns, left to right after the landing
  *   card; a section `after` another sits below it, so growth pushes the ones
- *   below down. Columns wrap to a new row past ROW_MAX.
+ *   below down. A chain taller than COLUMN_MAX continues in a new column to
+ *   its right (an agent that chains every section still gets a spread-out
+ *   canvas, not one tall column). Columns wrap to a new row past ROW_MAX.
  * - Node cards (248 x 112) sit in a gutter left of the first section they
  *   touch, 40 px clear, with connectors to every section they touch.
  * - A section you moved sits where you put it (its followers below it); a
@@ -28,6 +30,8 @@ export const NODE_CLEAR = 40
 export const NODE_STACK = 24
 export const SNAP = 10
 export const ROW_MAX = 5400
+/** A column of chained sections turns into a new column past this height. */
+export const COLUMN_MAX = 1800
 
 export interface Rect {
   x: number
@@ -154,9 +158,26 @@ export function layout(input: LayoutInput): Layout {
     return [s, ...(followers.get(s.id) ?? []).filter((f) => !moved(f)).flatMap((f) => chain(f, seen))]
   }
   const seen = new Set<number>()
-  const columns = heads.map((h) => chain(h, seen))
+  const chains = heads.map((h) => chain(h, seen))
   // A cycle of `after`s leaves sections unplaced: they start columns too.
-  for (const s of sections) if (!seen.has(s.id) && !moved(s)) columns.push(chain(s, seen))
+  for (const s of sections) if (!seen.has(s.id) && !moved(s)) chains.push(chain(s, seen))
+  // A chain taller than COLUMN_MAX continues in the next column, in order.
+  const columns: SectionIntent[][] = []
+  for (const ch of chains) {
+    let col: SectionIntent[] = []
+    let h = 0
+    for (const s of ch) {
+      const sh = inner.get(s.id)!.height
+      if (col.length && h + sh > COLUMN_MAX) {
+        columns.push(col)
+        col = []
+        h = 0
+      }
+      col.push(s)
+      h += sh + gap
+    }
+    if (col.length) columns.push(col)
+  }
 
   // Which column each node card goes beside: its first touched section's.
   const columnOf = new Map<number, number>()

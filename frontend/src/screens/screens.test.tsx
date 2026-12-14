@@ -22,13 +22,16 @@ const fake = vi.hoisted(() => ({
     },
   ]),
   confirmDelete: vi.fn(async () => ({})),
+  connections: vi.fn(async () => [] as unknown[]),
+  connect: vi.fn(async () => ({})),
   declineDelete: vi.fn(async () => ({})),
 }))
 vi.mock('../api/client', () => ({ api: fake }))
 
 import { DeleteRequests } from '../canvas/Overlays'
 import { Dock } from '../frame/Chrome'
-import { OutlineReview, Questions } from './Setup'
+import { ConnectCard, OutlineReview, Questions, SpaceSummaryCard } from './Setup'
+import { connectHint, connectionState } from '../lib/format'
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -108,6 +111,13 @@ describe('outline (03)', () => {
     await waitFor(() => expect(fake.approve).toHaveBeenCalledWith(7, [3], { 2: 'Docs too' }))
   })
 
+  it('previews each node as a title over its text, the root included', () => {
+    const { container } = wrap(<OutlineReview space={1} outline={outline} status={status} questions={[]} />)
+    const root = container.querySelector('.ghost-card.is-root')!
+    expect(root.querySelector('.ghost-title')?.textContent).toBe('lumen')
+    expect(root.querySelector('.ghost-sub')?.textContent).toBe('r')
+  })
+
   it('asks for changes instead when there is a request', async () => {
     wrap(<OutlineReview space={1} outline={outline} status={status} questions={[]} />)
     fireEvent.change(screen.getByPlaceholderText(/Ask for changes/), { target: { value: 'add the docs folder' } })
@@ -151,5 +161,86 @@ describe('delete requests (undesigned)', () => {
     await waitFor(() => expect(fake.declineDelete).toHaveBeenCalledWith(40, expect.anything()))
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(fake.confirmDelete).toHaveBeenCalledWith(40, expect.anything()))
+  })
+})
+
+describe('reconnecting to a built space', () => {
+  const now = 1_800_000_000_000
+  const built: SpaceStatus = {
+    ...status,
+    agent: { connected: false, last_seen: now - 5 * 60_000 },
+    now,
+    outline: { pending: null, approved: true, nodes: 5, built: 5, waiting: [] },
+    counts: { records: 42, events: 120, gaps: 0 },
+  }
+
+  it('says nothing is rebuilt, sums the space up, and shows the real state', () => {
+    wrap(
+      <>
+        <SpaceSummaryCard status={built} />
+        <ConnectCard space={1} status={built} fresh={null} />
+      </>,
+    )
+    expect(screen.getByText('Reconnect Claude Code', { selector: 'h1' })).toBeTruthy()
+    expect(screen.getByText(/nothing is rebuilt/)).toBeTruthy()
+    expect(screen.getByText('5 built of 5 approved')).toBeTruthy()
+    expect(screen.getByText('42')).toBeTruthy()
+    expect(screen.getAllByText('5 min ago').length).toBeGreaterThan(0)
+    expect(screen.getByRole('status').textContent).toMatch(/Session ended, last seen 5 min ago/)
+    // None of the new-space wording.
+    expect(screen.queryByText(/What do you want to do/)).toBeNull()
+    expect(screen.queryByText(/at most three questions/)).toBeNull()
+    expect(screen.queryByText(/Nothing has connected yet/)).toBeNull()
+  })
+
+  it('says what the connect card can do, by the real state', () => {
+    const at = (agent: SpaceStatus['agent']) => connectHint({ agent, connections: 1 })
+    expect(at({ connected: true, connection: 7 })).toMatch(/connected now \(session 0007\); nothing to do here/)
+    expect(at({ connected: false, paused: true, resume: '/mcp__conjury__map' })).toMatch(/paused .* type \/mcp__conjury__map/)
+    const ended = at({ connected: false, last_seen: now - 60_000 })
+    expect(ended).toMatch(/ended\. Its token still works if you kept it/)
+    expect(ended).toMatch(/otherwise make a new connection/)
+    expect(ended).not.toMatch(/Claude Code still has it/)
+    expect(at({ connected: false })).toMatch(/nothing has used yet/)
+    expect(connectHint({ agent: { connected: false }, connections: 0 })).toMatch(/^Make a connection/)
+    // On the reconnect screen of an ended session, the card says so.
+    wrap(<ConnectCard space={1} status={built} fresh={null} />)
+    expect(screen.getByText(/Its token still works if you kept it/)).toBeTruthy()
+  })
+
+  it('labels each connection by its real state', () => {
+    const c = { id: 1, space_id: 1, actor: 'agent:1', label: 'Claude Code', created_at: 0, revoked: false }
+    expect(connectionState({ ...c, connected: true, last_seen: now - 12_000 }, now)).toBe('connected · seen 12 s ago')
+    expect(connectionState({ ...c, connected: false, paused: true, last_seen: now - 120_000 }, now)).toBe('paused · last seen 2 min ago')
+    expect(connectionState({ ...c, connected: false, last_seen: now - 3 * 3600_000 }, now)).toBe('ended · last seen 3 h ago')
+    expect(connectionState({ ...c, connected: false, last_seen: null }, now)).toBe('never connected')
+  })
+})
+
+describe('connecting', () => {
+  it('masks the token on screen; Copy copies it whole', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    const fresh = {
+      connection: { id: 1, space_id: 1, actor: 'agent:1', label: 'Claude Code', created_at: 0, last_seen: null, revoked: false, connected: false },
+      token: 'cj_secret_token_abcd',
+      url: 'http://127.0.0.1:8020/mcp',
+      command: 'cd run/mapping && export CONJURY_URL=http://127.0.0.1:8020 && claude --permission-mode default',
+      start: '/mcp__conjury__map',
+    }
+    const { container } = wrap(<ConnectCard space={1} status={{ ...status, agent: { connected: false } }} fresh={fresh} />)
+    expect(container.textContent).not.toContain('cj_secret_token')
+    expect(screen.getByLabelText('Token').textContent).toBe('••••••••••••abcd')
+    expect(screen.getByLabelText('Claude Code command').textContent).toContain('CONJURY_URL=http://127.0.0.1:8020')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[1])
+    expect(writeText).toHaveBeenCalledWith('cj_secret_token_abcd')
+  })
+})
+
+describe('the setup steps', () => {
+  it('say which step of four this is (shown on its own when narrow)', async () => {
+    const { Steps } = await import('../shell/Header')
+    const { container } = render(<Steps at={2} />)
+    expect(container.querySelector('[aria-current="step"]')?.textContent).toBe('Outline · 3 of 4')
   })
 })
