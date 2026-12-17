@@ -30,6 +30,9 @@ from .kernel import ops as O
 from .kernel.query import run_query
 from .kernel.sources import canonical_repo
 from .mcp_server import build_server, services
+from .prims import Prims
+from .prims.mcp import build_prims_server
+from .prims.routes import register_routes
 
 Id = Annotated[int, Path(ge=1, le=O.MAX_ID)]
 OptId = Annotated[int | None, Query(ge=1, le=O.MAX_ID)]
@@ -178,15 +181,33 @@ class OriginGate:
         await self.app(scope, receive, send)
 
 
+MCP_PATHS = ("/mcp", "/mcp/prims")
+
+
+class McpRouter:
+    """/mcp/prims to the primitive tools, everything else to the old tools."""
+
+    def __init__(self, legacy: ASGIApp, prims: ASGIApp):
+        self.legacy = legacy
+        self.prims = prims
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp/prims":
+            await self.prims(scope, receive, send)
+            return
+        await self.legacy(scope, receive, send)
+
+
 class BearerGate:
-    """/mcp needs a connection token; anything else is a 401 before MCP runs."""
+    """/mcp and /mcp/prims need a connection token; anything else is a 401
+    before MCP runs."""
 
     def __init__(self, app: ASGIApp, connections):
         self.app = app
         self.connections = connections
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
-        if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp":
+        if scope["type"] == "http" and scope["path"].rstrip("/") in MCP_PATHS:
             auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
             token = auth[7:].strip() if auth.lower().startswith("bearer ") else None
             try:
@@ -232,15 +253,27 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
 
+    prims = Prims(store, settings, connections)
+    prims_mcp = build_prims_server(prims, connections)
+    prims_http = prims_mcp.streamable_http_app(
+        streamable_http_path="/mcp/prims",
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+
     @asynccontextmanager
     async def lifespan(_app):
-        async with mcp.session_manager.run():
-            yield
+        prims.widgets.start_timer()
+        try:
+            async with mcp.session_manager.run(), prims_mcp.session_manager.run():
+                yield
+        finally:
+            prims.shutdown()
 
     app = FastAPI(title="Conjury", version="0.4.0", lifespan=lifespan)
     app.state.store = store
     app.state.connections = connections
     app.state.desk = desk
+    app.state.prims = prims
     app.add_middleware(OriginGate, allowed=settings.allowed_origins, hosts=settings.allowed_hosts)
 
     @app.exception_handler(NotFound)
@@ -772,6 +805,9 @@ def create_app(store: Store | None = None, settings: Settings | None = None) -> 
     def attention(node_id: Id, who: Actor):
         return node_attention(store, who, node_id)
 
-    # MCP (streamable HTTP) at /mcp, behind the connection token.
-    app.mount("/", BearerGate(mcp_http, connections))
+    # The primitives' routes for the person (/api/prims/{space}/...).
+    register_routes(app, prims, Actor)
+
+    # MCP (streamable HTTP) at /mcp and /mcp/prims, behind the connection token.
+    app.mount("/", BearerGate(McpRouter(mcp_http, prims_http), connections))
     return app

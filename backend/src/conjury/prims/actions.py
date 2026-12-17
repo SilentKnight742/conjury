@@ -90,6 +90,8 @@ class Action:
     fn: Callable[["RunContext"], dict] | None = None
     command: str | None = None
     always_confirm: bool = False
+    # Only the person (and their widgets' rules) may start it: the chat itself.
+    person_only: bool = False
     # Parses a command's output into a result (e.g. test results).
     parse: Callable[[str, int], dict] | None = None
 
@@ -100,6 +102,7 @@ class Action:
             "undo": self.undo,
             "inputs": self.inputs,
             "confirm": self.needs_confirm,
+            "person_only": self.person_only,
         }
 
     @property
@@ -230,6 +233,8 @@ class Actions:
         try:
             action = self.get(space_id, ability[4:])
         except PrimError:
+            return "denied"
+        if action.person_only:
             return "denied"
         return "confirm" if action.needs_confirm else "allowed"
 
