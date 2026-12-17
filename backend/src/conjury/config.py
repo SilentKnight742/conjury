@@ -36,6 +36,13 @@ class Settings:
     agent_max_messages: int = 500
     agent_max_gaps: int = 100
     agent_max_open_deletes: int = 20
+    # Primitives (conjury.prims). When set, a space's workspace folder must be
+    # inside this folder; unset, any existing folder the person names works.
+    workspaces_root: str | None = None
+    # The Claude Code binary the in-app chat runs headless (`claude -p`).
+    claude_bin: str = "claude"
+    # The longest an action's process may run.
+    action_timeout_s: int = 600
 
 
 def _int(name: str, default: int) -> int:
@@ -50,6 +57,9 @@ def load_settings() -> Settings:
     hosts = os.environ.get("CONJURY_ALLOWED_HOSTS")
     return Settings(
         db_path=os.environ.get("CONJURY_DB", "conjury.db"),
+        workspaces_root=os.environ.get("CONJURY_WORKSPACES_ROOT") or None,
+        claude_bin=os.environ.get("CONJURY_CLAUDE_BIN", "claude"),
+        action_timeout_s=_int("CONJURY_ACTION_TIMEOUT_S", 600),
         llm_provider=os.environ.get("CONJURY_LLM", "gemini"),
         gemini_api_key=os.environ.get("GEMINI_API_KEY"),
         # Model names change often; override with CONJURY_GEMINI_MODEL.

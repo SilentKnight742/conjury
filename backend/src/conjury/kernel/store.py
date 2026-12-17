@@ -360,12 +360,19 @@ SOURCE_PATTERN = re.compile(
     r"^(self"
     r"|github:[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}(#[0-9]{1,9}|/[^\s]{1,250})?"
     r"|local:clone#task[0-9]{1,9}"
+    r"|local:run#[0-9]{1,12}"
+    r"|local:workspace/[^\s]{1,250}"
     r"|url:https?://[^\s]{1,250})$"
 )
 
 
 def is_agent(actor: str | None) -> bool:
     return bool(actor) and actor.startswith("agent:")
+
+
+def is_service(actor: str | None) -> bool:
+    """An outside service (a webhook): everything it writes is outside data."""
+    return bool(actor) and actor.startswith("service:")
 
 
 # A policy sees each operation after it ran (inside the transaction) and the
@@ -436,6 +443,12 @@ class Store:
         # {"shapes": set, "node_kinds": set, "required": [slots],
         #  "footer": bool (needs made_by)}. Checked when an object is placed.
         self.blocks: dict[str, dict] = {}
+        # Operations added above the kernel (conjury.prims): op name ->
+        # (model, handler(run, op)). They run inside apply() like the kernel's
+        # own, are recorded in the same event and replay the same way.
+        self.extra_ops: dict[str, tuple[type[BaseModel], Callable]] = {}
+        # Current-state tables those operations keep, for dump(): name -> order.
+        self.extra_tables: dict[str, str] = {}
         for mod, name, slots in CORE_SHAPES:
             self.register_shape(mod, name, slots)
         for kind in CORE_LINK_KINDS:
@@ -759,6 +772,8 @@ class Store:
     def _check_actor_rules(self, run: _Run, op: BaseModel):
         """Rules for agents, whatever their grants: no deletes (the user confirms
         them, see request_delete), and every value says where it came from."""
+        if is_service(run.actor) and op.op in AGENT_DELETES:
+            raise _Refuse("confirm.required", "a service cannot delete")
         if not is_agent(run.actor):
             if getattr(op, "source", None) == "self":
                 raise _Refuse("source.self", "source 'self' is for agents' own words")
@@ -780,7 +795,18 @@ class Store:
                     "'url:https://...', e.g. 'github:o/r/blob/main/x.py'",
                 )
 
+    def register_op(self, name: str, model: type[BaseModel], handler: Callable):
+        """An operation from a layer above the kernel; `handler(run, op)` uses
+        the same helpers as the kernel's handlers and appends its resolved form."""
+        if name in _OP_MODELS or name in self.extra_ops:
+            raise ValueError(f"operation {name} already exists")
+        self.extra_ops[name] = (model, handler)
+
     def _do(self, run: _Run, op: BaseModel):
+        extra = self.extra_ops.get(op.op)
+        if extra is not None:
+            extra[1](run, op)
+            return
         handler = getattr(self, f"_op_{op.op}")
         handler(run, op)
 
@@ -862,7 +888,7 @@ class Store:
             cell = self._cell(run, addr)
             derived.append({"record": cell["record_id"], "slot": cell["slot"]})
             derived_tainted = derived_tainted or bool(cell["tainted"])
-        if source and source != "self":
+        if (source and source != "self") or is_service(run.actor):
             return True, "outside", derived
         if derived_tainted:
             return True, "derived", derived
@@ -1898,7 +1924,11 @@ class Store:
                 )
                 run = _Run(ev["actor"], ev["on_behalf_of"], ev["id"], ev["time"], ev["space_id"])
                 for resolved in ev["operations"]:
-                    model = _OP_MODELS[resolved["op"]]
+                    model = (
+                        self.extra_ops[resolved["op"]][0]
+                        if resolved["op"] in self.extra_ops
+                        else _OP_MODELS[resolved["op"]]
+                    )
                     op = model.model_validate(
                         {k: v for k, v in resolved.items() if k not in _RESOLVED_EXTRA}
                     )
@@ -1923,6 +1953,7 @@ class Store:
             "node_cards": "id",
             "widgets": "id",
             "event_nodes": "event_id, node_id",
+            **self.extra_tables,
         }
         return {
             t: [dict(r) for r in self._all(f"SELECT * FROM {t} ORDER BY {order}")]  # noqa: S608
